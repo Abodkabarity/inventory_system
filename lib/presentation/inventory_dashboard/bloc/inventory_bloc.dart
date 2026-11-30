@@ -1687,6 +1687,14 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
     Emitter<InventoryState> emit,
   ) async {
     if (state.isBranchSettingsSaving) return;
+    final originalName = (event.originalBranchName ?? '').trim();
+    final previous = state.branchSettings
+        .where((b) => b.branchName == originalName)
+        .firstOrNull;
+    final refreshBranchLabels =
+        originalName != event.branch.branchName.trim() ||
+        (event.branch.branchGroup != null &&
+            event.branch.branchGroup != previous?.branchGroup);
     ++_branchSettingsReadVersion;
     emit(
       state.copyWith(
@@ -1703,6 +1711,15 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
         originalBranchName: event.originalBranchName,
       );
       final rows = await repo.fetchBranchSettings();
+      if (isClosed) return;
+      if (refreshBranchLabels) {
+        unawaited(
+          StoreBranchIdentityRegistry.load(
+            Supabase.instance.client,
+            force: true,
+          ),
+        );
+      }
       emit(
         state.copyWith(
           branchSettings: rows,

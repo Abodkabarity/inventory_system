@@ -141,6 +141,7 @@ class InventoryRemoteDs {
           .from('branches')
           .select('''
           branch_name,
+          branch_group,
           email,
           zone,
           zone_manager,
@@ -163,6 +164,7 @@ class InventoryRemoteDs {
           .from('branches')
           .select('''
           branch_name,
+          branch_group,
           email,
           zone,
           is_active,

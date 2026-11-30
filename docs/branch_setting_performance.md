@@ -28,8 +28,8 @@ At the user's request, the original cyan-to-blue header and its three compact
 translucent Total / Active / Inactive cards are retained. Duplicate summary
 cards below the header are removed. All six filters share one row (scrolling
 horizontally on narrow screens), and search sits immediately above the column
-headings inside the table. The existing editor is preserved; a transparent
-Material around its activation tile fixes Flutter's hidden-ink diagnostic.
+headings inside the table. The initial release preserved the editor behavior;
+a transparent Material around its activation tile fixed Flutter's hidden-ink diagnostic.
 
 Export downloads one Excel sheet with every setting for all branches matching
 the current search and filters, including rows outside the viewport. The button
@@ -55,4 +55,50 @@ older read. Layout checks use 1450×900, 700×650 and 390×700 viewports. Option
 `-CapturePreviews` writes encoded test previews into the temporary runner log.
 
 This verifies bounded rendering and behavior, not a production FPS or latency
-benchmark. The existing live data query and server permissions are unchanged.
+benchmark. Server permissions are unchanged. The follow-up includes
+`branch_group` in the existing settings reads.
+
+## Branch editor and Company follow-up (publication approved 30 November 2026)
+
+Zone, Area, Branch Type, Zone Manager and Zone Manager Email in the editor use
+searchable suggestions from the existing loaded `branches` records. Each offers
+Other, which switches that same fixed-height field to manual entry, with an arrow to
+return to its searchable list without losing the draft. Unsaved or cancelled values never enter the
+shared suggestions; the existing successful save and subsequent authoritative
+branches read make a new value available on later visits and other devices.
+No separate lookup table, new query, optimistic global option or schema change
+is needed.
+
+Choosing a Zone fills its single known manager and email. Conflicting manager
+or email associations remain unselected for an explicit choice. Selecting a
+manager resolves its email within the chosen zone, or uses a unique saved
+association if that manager has no records in the zone. Changing Zone clears
+stale manager/email inputs; fields reset cleanly from Other to known values.
+Existing values and unsaved manual inputs remain visible if suggestions refresh.
+Only the edited branch is saved; selecting a Zone does not update other branches.
+
+The editor uses one 54 px field geometry, 14 px values, consistent floating
+labels, pale backgrounds and outline colors for text, numbers and selections.
+Fields wrap into fewer columns on smaller screens. Activation and the save /
+cancel actions stay in a bordered fixed footer outside the scrolling form;
+the rounded white modal clips its contents to keep the lower corners intact.
+Desktop and phone browser checks cover equal heights, Other mode and return,
+full footer visibility, original saved values and screenshots of both layouts.
+
+Company is a fixed APG / 71 selector backed by the existing nullable
+`branches.branch_group` field. Both normal and legacy reads include that field;
+updates/inserts retain the raw branch identity. Unassigned groups stay
+unassigned unless explicitly selected. The saved group is also exported as a
+text Company column, and freshly loaded groups take precedence over cached
+labels so a Company change updates the 71 prefix immediately. Successful group
+or name changes refresh shared display metadata in the background. No schema
+change or production branch-data edit was performed while preparing this follow-up.
+
+Verification for this follow-up: all 23 tests passed (5 model/Excel, 16 Chrome,
+2 Overview retention). Scoped analysis of the editor, helpers and tests is clean.
+The shared data source and Bloc have no new diagnostics; their 26 informational
+messages match the published baseline. Publication uses a clean worktree and
+retains all protected Online Overview files byte-for-byte.
+The standard JavaScript web Release build passed with the deployment base path;
+local validation used non-production placeholder configuration. No built bundle
+or environment file is included in Git.

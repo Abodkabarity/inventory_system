@@ -2,11 +2,14 @@ import '../../widgets/inventory_dropdown.dart';
 import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
 import 'package:daily_order/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../domain/entities/branch_setting.dart';
+import '../../../domain/entities/branch_setting_choices.dart';
 import '../../../core/utils/branch_settings_excel_download.dart';
+import '../../../core/utils/branch_setting_display.dart';
 import '../bloc/inventory_bloc.dart';
 import '../bloc/inventory_event.dart';
 import '../bloc/inventory_state.dart';
@@ -98,7 +101,8 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
     for (final b in rows) {
       _searchIndex[b] = [
         b.branchName,
-        StoreBranchIdentityRegistry.displayName(b.branchName),
+        branchSettingDisplayName(b),
+        b.branchGroup ?? '',
         b.email,
         b.zone,
         b.zoneManager,
@@ -885,8 +889,7 @@ class _BranchesTableState extends State<_BranchesTable> {
       ),
       _LimitsCell(branch: b),
       Tooltip(
-        message:
-            'Edit ${StoreBranchIdentityRegistry.displayName(b.branchName)}',
+        message: 'Edit ${branchSettingDisplayName(b)}',
         child: FilledButton(
           onPressed: widget.saving ? null : () => widget.onEdit(b),
           style: FilledButton.styleFrom(
@@ -1129,7 +1132,7 @@ class _BranchNameCell extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: SelectableText(
-              StoreBranchIdentityRegistry.displayName(branch.branchName),
+              branchSettingDisplayName(branch),
               maxLines: 2,
               style: const TextStyle(
                 color: Color(0xff0F172A),
@@ -1386,11 +1389,38 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
   late final TextEditingController _increase;
   late final TextEditingController _edit;
   late final TextEditingController _additional;
+  late final TextEditingController _company;
+  List<BranchSetting>? _choiceRows;
+  late BranchSettingChoices _choices;
+  int _zoneSelectionRevision = 0, _managerSelectionRevision = 0;
+  final ScrollController _editorScroll = ScrollController();
+
+  void _selectZone(String zone, bool manual) {
+    setState(() {
+      final defaults = manual
+          ? (manager: '', email: '')
+          : _choices.defaultsForZone(zone);
+      _zoneManager.text = defaults.manager;
+      _zoneManagerEmail.text = defaults.email;
+      _zoneSelectionRevision++;
+      _managerSelectionRevision++;
+    });
+  }
+
+  void _selectManager(String manager, bool manual) {
+    setState(() {
+      _zoneManagerEmail.text = manual
+          ? ''
+          : _choices.emailForManager(manager, zone: _zone.text);
+      _managerSelectionRevision++;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _value = widget.branch ?? BranchSetting.empty();
+    _company = TextEditingController(text: _value.branchGroup?.trim() ?? '');
     _branch = TextEditingController(text: _value.branchName);
     _email = TextEditingController(text: _value.email);
     _zone = TextEditingController(text: _value.zone);
@@ -1421,6 +1451,8 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
     _increase.dispose();
     _edit.dispose();
     _additional.dispose();
+    _company.dispose();
+    _editorScroll.dispose();
     super.dispose();
   }
 
@@ -1440,6 +1472,9 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
       zoneManagerEmail: _zoneManagerEmail.text.trim(),
       area: _area.text.trim(),
       branchType: _type.text.trim(),
+      branchGroup: _company.text.trim().isEmpty
+          ? _value.branchGroup
+          : _company.text.trim(),
       submitStartHour: _int(_start, 21).clamp(0, 24),
       submitEndHour: _int(_end, 8).clamp(0, 24),
       maxAdjLimit: _int(_max, 50).clamp(0, 100000),
@@ -1459,11 +1494,21 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final rows = context.select(
+      (InventoryBloc bloc) => bloc.state.branchSettings,
+    );
+    if (!identical(rows, _choiceRows)) {
+      _choiceRows = rows;
+      _choices = BranchSettingChoices(rows);
+    }
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(28),
+      insetPadding: EdgeInsets.all(
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 28,
+      ),
       child: Container(
         width: 880,
+        clipBehavior: Clip.antiAlias,
         constraints: const BoxConstraints(maxHeight: 760),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -1527,232 +1572,229 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded, color: Colors.black),
                   ),
                 ],
               ),
             ),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _Input(
+              child: Scrollbar(
+                controller: _editorScroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  key: const ValueKey('branch-setting-form-scroll'),
+                  controller: _editorScroll,
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _BranchEditorRow(
+                        children: [
+                          _Input(
                             controller: _branch,
                             label: 'Branch Name',
                             icon: Icons.storefront_rounded,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _Input(
+                          _Input(
                             controller: _email,
                             label: 'Email',
                             icon: Icons.email_rounded,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _Input(
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      _BranchEditorRow(
+                        children: [
+                          _BranchSettingLookup(
+                            controller: _company,
+                            label: 'Company',
+                            icon: Icons.business_outlined,
+                            values: const ['APG', '71'],
+                            allowManual: false,
+                          ),
+                          _BranchSettingLookup(
                             controller: _zone,
                             label: 'Zone',
                             icon: Icons.location_on_rounded,
+                            values: _choices.zones,
+                            onChanged: _selectZone,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _Input(
+                          _BranchSettingLookup(
                             controller: _area,
                             label: 'Area',
                             icon: Icons.map_rounded,
+                            values: _choices.areas,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _Input(
+                          _BranchSettingLookup(
                             controller: _type,
                             label: 'Branch Type',
                             icon: Icons.account_tree_rounded,
+                            values: _choices.types,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _Input(
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      _BranchEditorRow(
+                        children: [
+                          _BranchSettingLookup(
+                            key: ValueKey('manager-$_zoneSelectionRevision'),
                             controller: _zoneManager,
                             label: 'Zone Manager',
                             icon: Icons.supervisor_account_rounded,
+                            values: _choices.managers,
+                            onChanged: _selectManager,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _Input(
+                          _BranchSettingLookup(
+                            key: ValueKey(
+                              'manager-email-$_managerSelectionRevision',
+                            ),
                             controller: _zoneManagerEmail,
                             label: 'Zone Manager Email',
                             icon: Icons.alternate_email_rounded,
+                            values: _choices.managerEmails,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _SectionTitle(
-                      icon: Icons.calendar_month_rounded,
-                      title: 'Order Days',
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _days.map((day) {
-                        final selected = _value.orderDays.contains(day);
-                        return FilterChip(
-                          selected: selected,
-                          backgroundColor: Colors.white,
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      _SectionTitle(
+                        icon: Icons.calendar_month_rounded,
+                        title: 'Order Days',
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _days.map((day) {
+                          final selected = _value.orderDays.contains(day);
+                          return FilterChip(
+                            selected: selected,
+                            backgroundColor: Colors.white,
 
-                          label: Text(day),
-                          onSelected: (v) {
-                            final next = [..._value.orderDays];
-                            if (v) {
-                              next.add(day);
-                            } else {
-                              next.remove(day);
-                            }
-                            setState(() {
-                              _value = _value.copyWith(orderDays: next);
-                            });
-                          },
-                          selectedColor: const Color(0xffDBEAFE),
-                          checkmarkColor: const Color(0xff2563EB),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 22),
-                    _SectionTitle(
-                      icon: Icons.schedule_rounded,
-                      title: 'Submit Window',
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _NumberInput(
-                            controller: _start,
-                            label: 'Start Hour',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _NumberInput(
-                            controller: _end,
-                            label: 'End Hour',
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    _SectionTitle(icon: Icons.speed_rounded, title: 'Limits'),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _NumberInput(
+                            label: Text(day),
+                            onSelected: (v) {
+                              final next = [..._value.orderDays];
+                              if (v) {
+                                next.add(day);
+                              } else {
+                                next.remove(day);
+                              }
+                              setState(() {
+                                _value = _value.copyWith(orderDays: next);
+                              });
+                            },
+                            selectedColor: const Color(0xffDBEAFE),
+                            checkmarkColor: const Color(0xff2563EB),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 22),
+                      _SectionTitle(
+                        icon: Icons.schedule_rounded,
+                        title: 'Submit Window',
+                      ),
+                      const SizedBox(height: 10),
+                      _BranchEditorRow(
+                        children: [
+                          _NumberInput(controller: _start, label: 'Start Hour'),
+                          _NumberInput(controller: _end, label: 'End Hour'),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+                      _SectionTitle(icon: Icons.speed_rounded, title: 'Limits'),
+                      const SizedBox(height: 10),
+                      _BranchEditorRow(
+                        children: [
+                          _NumberInput(
                             controller: _max,
                             label: 'Max Adj Limit',
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _NumberInput(
+                          _NumberInput(
                             controller: _increase,
                             label: 'Order Increase Limit',
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _NumberInput(
+                          _NumberInput(
                             controller: _edit,
                             label: 'Order Edit Limit',
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _NumberInput(
+                          _NumberInput(
                             controller: _additional,
                             label: 'Additional Limit',
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    Material(
-                      color: Colors.transparent,
-                      child: SwitchListTile(
-                        value: _value.isActive,
-                        onChanged: (v) {
-                          setState(() {
-                            _value = _value.copyWith(isActive: v);
-                          });
-                        },
-                        activeThumbColor: AppColors.primaryColor,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: const BorderSide(color: Color(0xffD8E5F3)),
-                        ),
-                        title: const Text(
-                          'Active Branch',
-                          style: TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                        subtitle: const Text(
-                          'Turn off to hide this branch from active order flows.',
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 22),
-              child: Row(
+            Container(
+              key: const ValueKey('branch-setting-footer'),
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 16),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xffD8E5F3))),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: AppColors.secondaryColor,
-                        fontWeight: FontWeight.bold,
+                  Material(
+                    color: Colors.transparent,
+                    child: SwitchListTile(
+                      key: const ValueKey('branch-setting-active'),
+                      dense: true,
+                      value: _value.isActive,
+                      onChanged: (v) {
+                        setState(() {
+                          _value = _value.copyWith(isActive: v);
+                        });
+                      },
+                      activeThumbColor: AppColors.primaryColor,
+                      contentPadding: EdgeInsets.zero,
+
+                      title: const Text(
+                        'Active Branch',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Include this branch in active order flows.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xff64748B),
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: _save,
-                    icon: const Icon(Icons.save_rounded),
-                    label: const Text('Save Branch'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xff2563EB),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 18,
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
-                    ),
+                      const Spacer(),
+                      FilledButton.icon(
+                        onPressed: _save,
+                        icon: const Icon(Icons.save_rounded),
+                        label: const Text('Save Branch'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xff2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1789,6 +1831,261 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
+enum _BranchSettingManualChoice { other }
+
+class _BranchSettingLookup extends StatefulWidget {
+  const _BranchSettingLookup({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.icon,
+    required this.values,
+    this.allowManual = true,
+    this.onChanged,
+  });
+  final TextEditingController controller;
+  final String label;
+  final IconData icon;
+  final List<String> values;
+  final bool allowManual;
+  final void Function(String value, bool manual)? onChanged;
+
+  @override
+  State<_BranchSettingLookup> createState() => _BranchSettingLookupState();
+}
+
+class _BranchSettingLookupState extends State<_BranchSettingLookup> {
+  late bool _manual;
+  final _dropdown = GlobalKey<DropdownSearchState<Object>>();
+  final _manualFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    final current = widget.controller.text.trim();
+    _manual =
+        widget.allowManual &&
+        current.isNotEmpty &&
+        !widget.values.contains(current);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BranchSettingLookup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final current = widget.controller.text.trim();
+    if (widget.allowManual &&
+        !identical(oldWidget.values, widget.values) &&
+        !_manual &&
+        current.isNotEmpty &&
+        !widget.values.contains(current)) {
+      _manual = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _manualFocus.dispose();
+    super.dispose();
+  }
+
+  void _select(Object? selected) {
+    if (selected == null) return;
+    final manual = selected == _BranchSettingManualChoice.other;
+    if (manual && !widget.allowManual) return;
+    final old = widget.controller.text.trim();
+    final next = manual
+        ? (widget.values.contains(old) ? '' : old)
+        : selected as String;
+    setState(() {
+      _manual = manual;
+      widget.controller.text = next;
+    });
+    widget.onChanged?.call(next, manual);
+    if (manual) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _manual) _manualFocus.requestFocus();
+      });
+    }
+  }
+
+  void _chooseFromList() {
+    setState(() => _manual = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _dropdown.currentState?.openDropDownSearch();
+    });
+  }
+
+  static String _label(Object value) =>
+      value == _BranchSettingManualChoice.other ? 'Other' : value as String;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.controller.text.trim();
+    if (_manual) {
+      return SizedBox(
+        height: 54,
+        child: TextField(
+          key: ValueKey('branch-setting-manual-${widget.label}'),
+          controller: widget.controller,
+          focusNode: _manualFocus,
+          style: _branchEditorText,
+          keyboardType: widget.label.endsWith('Email')
+              ? TextInputType.emailAddress
+              : TextInputType.text,
+          onChanged: (value) => widget.onChanged?.call(value, true),
+          decoration: _branchEditorDecoration(
+            widget.label,
+            icon: widget.icon,
+            hint: 'Enter ${widget.label}',
+            suffix: IconButton(
+              tooltip: 'Choose ${widget.label} from list',
+              onPressed: _chooseFromList,
+              icon: const Icon(Icons.expand_more_rounded, color: Colors.black),
+            ),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 54,
+      child: Tooltip(
+        message: 'Choose ${widget.label}',
+        child: DropdownSearch<Object>(
+          key: _dropdown,
+          selectedItem: value.isEmpty ? null : value,
+          items: (_, _) => [
+            ...widget.values,
+            if (widget.allowManual) _BranchSettingManualChoice.other,
+          ],
+          compareFn: (a, b) => a == b,
+          itemAsString: _label,
+          onSelected: _select,
+          decoratorProps: DropDownDecoratorProps(
+            baseStyle: _branchEditorText,
+            decoration: _branchEditorDecoration(
+              widget.label,
+              icon: widget.icon,
+            ),
+          ),
+          dropdownBuilder: (_, selected) => Text(
+            selected == null ? 'Select' : _label(selected),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: selected == null
+                ? _branchEditorText.copyWith(color: const Color(0xff64748B))
+                : _branchEditorText,
+          ),
+          suffixProps: const DropdownSuffixProps(
+            dropdownButtonProps: DropdownButtonProps(
+              iconClosed: Icon(Icons.expand_more_rounded, color: Colors.black),
+              iconOpened: Icon(Icons.expand_less_rounded, color: Colors.black),
+            ),
+          ),
+          popupProps: PopupProps<Object>.menu(
+            showSearchBox: true,
+            showSelectedItems: true,
+            searchDelay: Duration.zero,
+            fit: FlexFit.loose,
+            constraints: const BoxConstraints(maxHeight: 360),
+            menuProps: MenuProps(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xffD8E5F3)),
+              ),
+            ),
+            searchFieldProps: TextFieldProps(
+              autofocus: true,
+              style: _branchEditorText,
+              decoration: InputDecoration(
+                hintText: 'Search ${widget.label}...',
+                prefixIcon: const Icon(Icons.search_rounded),
+                contentPadding: const EdgeInsets.all(12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            itemBuilder: (_, option, disabled, selected) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Text(_label(option), style: _branchEditorText),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _branchEditorText = TextStyle(
+  fontSize: 14,
+  height: 1.25,
+  fontWeight: FontWeight.w500,
+  color: Color(0xff0F172A),
+);
+
+InputDecoration _branchEditorDecoration(
+  String label, {
+  IconData? icon,
+  String? hint,
+  Widget? suffix,
+}) => InputDecoration(
+  labelText: label,
+  hintText: hint,
+  floatingLabelBehavior: FloatingLabelBehavior.always,
+  labelStyle: const TextStyle(fontSize: 14, color: Color(0xff475569)),
+  floatingLabelStyle: const TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    color: Color(0xff475569),
+  ),
+  isDense: true,
+  filled: true,
+  fillColor: const Color(0xffF5F9FE),
+  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+  prefixIcon: icon == null
+      ? null
+      : Icon(icon, size: 20, color: const Color(0xff64748B)),
+  prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 50),
+  suffixIcon: suffix,
+  border: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: const BorderSide(color: Color(0xffCBDCF0)),
+  ),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: const BorderSide(color: Color(0xffCBDCF0)),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: const BorderSide(color: Color(0xff2563EB), width: 1.4),
+  ),
+);
+
+class _BranchEditorRow extends StatelessWidget {
+  const _BranchEditorRow({required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, size) {
+      var columns = ((size.maxWidth + 12) / 192).floor().clamp(
+        1,
+        children.length,
+      );
+      if (children.length == 4 && columns == 3) columns = 2;
+      final width = (size.maxWidth - 12 * (columns - 1)) / columns;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 14,
+        children: [
+          for (final child in children) SizedBox(width: width, child: child),
+        ],
+      );
+    },
+  );
+}
+
 class _Input extends StatelessWidget {
   final TextEditingController controller;
   final String label;
@@ -1801,29 +2098,17 @@ class _Input extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
+  Widget build(BuildContext context) => SizedBox(
+    height: 54,
+    child: TextField(
       controller: controller,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon),
-        filled: true,
-        fillColor: AppColors.backgroundWidget,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-      ),
-    );
-  }
+      style: _branchEditorText,
+      keyboardType: label == 'Email'
+          ? TextInputType.emailAddress
+          : TextInputType.text,
+      decoration: _branchEditorDecoration(label, icon: icon),
+    ),
+  );
 }
 
 class _NumberInput extends StatelessWidget {
@@ -1833,27 +2118,13 @@ class _NumberInput extends StatelessWidget {
   const _NumberInput({required this.controller, required this.label});
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
+  Widget build(BuildContext context) => SizedBox(
+    height: 54,
+    child: TextField(
       controller: controller,
       keyboardType: TextInputType.number,
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: AppColors.backgroundWidget,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.primaryColor),
-        ),
-      ),
-    );
-  }
+      style: _branchEditorText,
+      decoration: _branchEditorDecoration(label),
+    ),
+  );
 }

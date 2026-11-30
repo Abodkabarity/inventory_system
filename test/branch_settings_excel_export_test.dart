@@ -46,10 +46,11 @@ void main() {
   test(
     'Excel includes every setting with typed numbers, dates and group 71 identity',
     () {
-      StoreBranchIdentityRegistry.groups.value = const {'EAST': '71'};
+      StoreBranchIdentityRegistry.groups.value = const {'EAST': 'APG'};
       addTearDown(() => StoreBranchIdentityRegistry.groups.value = const {});
       final original = BranchSetting.empty().copyWith(
         branchName: 'East',
+        branchGroup: '71',
         email: 'east@example.test',
         zone: 'Zone 1',
         zoneManager: 'Manager',
@@ -84,6 +85,8 @@ void main() {
       String text(String address) => strings[int.parse(raw(address))];
       expect(sheet.findAllElements('row').length, 3);
       expect(text('J1'), 'Orders / Week');
+      expect(text('R1'), 'Company');
+      expect(text('R2'), '71');
       expect(text('A2'), '71 East');
       expect(text('B2'), original.email);
       expect(text('C2'), 'Active');
@@ -114,7 +117,7 @@ void main() {
       expect(part('xl/styles.xml'), contains('dd/mm/yyyy'));
       expect(
         sheet.findAllElements('autoFilter').single.getAttribute('ref'),
-        'A1:Q3',
+        'A1:R3',
       );
       expect(
         sheet.findAllElements('pane').single.getAttribute('state'),

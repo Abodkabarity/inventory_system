@@ -1,11 +1,11 @@
-param([switch]$CapturePreviews)
+param([switch]$CapturePreviews, [string]$BrowserTestName = '')
 $ErrorActionPreference = 'Stop'
 $branchWorkspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $branchRenderer = Join-Path $branchWorkspace 'test/canvaskit'
 $branchCreatedRenderer = $false
 Push-Location $branchWorkspace
 try {
-    flutter test --no-pub test/branch_settings_excel_export_test.dart
+    flutter test --no-pub test/branch_settings_excel_export_test.dart test/branch_setting_choices_test.dart
     if ($LASTEXITCODE -ne 0) { throw 'Branch settings Excel checks failed.' }
     if (Test-Path -LiteralPath $branchRenderer) { throw 'Test renderer directory already exists.' }
     $branchFlutterRoot = Split-Path (Split-Path (Get-Command flutter).Source -Parent) -Parent
@@ -18,8 +18,9 @@ try {
     Copy-Item -LiteralPath (Join-Path $branchFlutterRoot 'bin/cache/artifacts/material_fonts/roboto-regular.ttf') -Destination (Join-Path $branchRenderer 'roboto.ttf')
     Copy-Item -LiteralPath (Join-Path $branchFlutterRoot 'bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf') -Destination (Join-Path $branchRenderer 'material-icons.otf')
     $branchTestArgs = @('test', '--no-pub', '--platform', 'chrome', 'test/branch_setting_performance_web_test.dart', '--reporter', 'expanded')
+    if ($BrowserTestName) { $branchTestArgs += @('--name', $BrowserTestName) }
     if ($CapturePreviews) { $branchTestArgs += '--dart-define=CAPTURE_BRANCH_PREVIEW=true' }
-    & flutter @branchTestArgs 2>&1 | Tee-Object -FilePath "$env:TEMP/branch-settings-browser-tests.log" | ForEach-Object { if ($_ -notmatch '^BRANCH_PREVIEW_') { $_ } }
+    & flutter @branchTestArgs 2>&1 | Tee-Object -FilePath "$env:TEMP/branch-settings-browser-tests.log" | ForEach-Object { if ($_ -notmatch '^BRANCH_(DIALOG_)?PREVIEW_') { $_ } }
     if ($LASTEXITCODE -ne 0) { throw 'Branch Setting browser checks failed.' }
     flutter test --no-pub test/inventory_overview_retention_test.dart
     if ($LASTEXITCODE -ne 0) { throw 'Inventory page retention checks failed.' }

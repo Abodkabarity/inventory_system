@@ -18,6 +18,7 @@ class BranchSetting extends Equatable {
   final int additionalOrderLimit;
   final String area;
   final String branchType;
+  final String? branchGroup;
   final DateTime? submissionTrackingStartedOn;
 
   const BranchSetting({
@@ -36,6 +37,7 @@ class BranchSetting extends Equatable {
     required this.additionalOrderLimit,
     required this.area,
     required this.branchType,
+    this.branchGroup,
     this.submissionTrackingStartedOn,
   });
 
@@ -90,6 +92,7 @@ class BranchSetting extends Equatable {
       additionalOrderLimit: _int(map['additional_order_limit'], 15),
       area: (map['area'] ?? '').toString(),
       branchType: (map['branch_type'] ?? '').toString(),
+      branchGroup: map['branch_group']?.toString(),
       submissionTrackingStartedOn: DateTime.tryParse(
         (map['submission_tracking_started_on'] ?? '').toString(),
       ),
@@ -113,6 +116,7 @@ class BranchSetting extends Equatable {
       'additional_order_limit': additionalOrderLimit,
       'area': area.trim(),
       'branch_type': branchType.trim(),
+      if (branchGroup != null) 'branch_group': branchGroup!.trim(),
     };
   }
 
@@ -132,6 +136,7 @@ class BranchSetting extends Equatable {
     int? additionalOrderLimit,
     String? area,
     String? branchType,
+    String? branchGroup,
     DateTime? submissionTrackingStartedOn,
   }) {
     return BranchSetting(
@@ -150,6 +155,7 @@ class BranchSetting extends Equatable {
       additionalOrderLimit: additionalOrderLimit ?? this.additionalOrderLimit,
       area: area ?? this.area,
       branchType: branchType ?? this.branchType,
+      branchGroup: branchGroup ?? this.branchGroup,
       submissionTrackingStartedOn:
           submissionTrackingStartedOn ?? this.submissionTrackingStartedOn,
     );
@@ -207,6 +213,7 @@ class BranchSetting extends Equatable {
     additionalOrderLimit,
     area,
     branchType,
+    branchGroup,
     submissionTrackingStartedOn,
   ];
 }
