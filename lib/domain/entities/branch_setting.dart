@@ -60,6 +60,19 @@ class BranchSetting extends Equatable {
     );
   }
 
+  /// Scheduled orders, independent of actual submissions or activation status.
+  int get ordersPerWeek {
+    const weekdays = {'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'};
+    return orderDays
+        .map((day) {
+          final value = day.trim().toLowerCase();
+          return value.length > 3 ? value.substring(0, 3) : value;
+        })
+        .where(weekdays.contains)
+        .toSet()
+        .length;
+  }
+
   factory BranchSetting.fromMap(Map<String, dynamic> map) {
     return BranchSetting(
       branchName: (map['branch_name'] ?? '').toString(),

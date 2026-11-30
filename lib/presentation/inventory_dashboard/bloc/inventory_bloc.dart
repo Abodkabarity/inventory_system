@@ -36,6 +36,7 @@ import 'inventory_state.dart';
 
 class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
   final InventoryRepository repo;
+  int _branchSettingsReadVersion = 0;
   late final RealtimeChannel additionalChannel;
   final AudioPlayer _player = AudioPlayer();
   RealtimeChannel? maxAdjChannel;
@@ -1650,6 +1651,8 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
     LoadBranchSettings event,
     Emitter<InventoryState> emit,
   ) async {
+    if (state.isBranchSettingsLoading || state.isBranchSettingsSaving) return;
+    final version = ++_branchSettingsReadVersion;
     emit(
       state.copyWith(
         isBranchSettingsLoading: true,
@@ -1660,6 +1663,7 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
 
     try {
       final rows = await repo.fetchBranchSettings();
+      if (isClosed || version != _branchSettingsReadVersion) return;
       emit(
         state.copyWith(
           branchSettings: rows,
@@ -1668,6 +1672,7 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
         ),
       );
     } catch (e) {
+      if (isClosed || version != _branchSettingsReadVersion) return;
       emit(
         state.copyWith(
           isBranchSettingsLoading: false,
@@ -1681,9 +1686,12 @@ class InventoryBloc extends Bloc<InventoryEvent, InventoryState> {
     SaveBranchSetting event,
     Emitter<InventoryState> emit,
   ) async {
+    if (state.isBranchSettingsSaving) return;
+    ++_branchSettingsReadVersion;
     emit(
       state.copyWith(
         isBranchSettingsSaving: true,
+        isBranchSettingsLoading: false,
         branchSettingsError: '',
         branchSettingsMessage: '',
       ),

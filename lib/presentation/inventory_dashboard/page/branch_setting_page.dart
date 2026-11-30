@@ -2,15 +2,22 @@ import '../../widgets/inventory_dropdown.dart';
 import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
 import 'package:daily_order/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../domain/entities/branch_setting.dart';
+import '../../../core/utils/branch_settings_excel_download.dart';
 import '../bloc/inventory_bloc.dart';
 import '../bloc/inventory_event.dart';
 import '../bloc/inventory_state.dart';
 
 class BranchSettingPage extends StatefulWidget {
-  const BranchSettingPage({super.key});
+  const BranchSettingPage({
+    super.key,
+    this.exporter = downloadBranchSettingsExcel,
+  });
+
+  final Future<void> Function(List<BranchSetting>) exporter;
 
   @override
   State<BranchSettingPage> createState() => _BranchSettingPageState();
@@ -37,6 +44,71 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
   ];
 
   final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<int> _viewRevision = ValueNotifier(0);
+  List<BranchSetting>? _preparedRows;
+  Map<String, String>? _preparedGroups;
+  final Map<BranchSetting, String> _searchIndex = {};
+  List<String> _zones = [], _managers = [], _areas = [], _types = [];
+  int _active = 0;
+  bool _wasActive = false;
+  bool _exporting = false;
+
+  Future<void> _export(List<BranchSetting> rows) async {
+    if (_exporting || rows.isEmpty) return;
+    final snapshot = List<BranchSetting>.unmodifiable(rows);
+    setState(() => _exporting = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      await widget.exporter(snapshot);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Unable to export branch settings. Please try again.',
+            ),
+            duration: Duration(seconds: 5),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  void _changeFilters(VoidCallback change) {
+    change();
+    _viewRevision.value++;
+  }
+
+  void _prepare(List<BranchSetting> rows) {
+    final groups = StoreBranchIdentityRegistry.groups.value;
+    if (identical(rows, _preparedRows) && identical(groups, _preparedGroups)) {
+      return;
+    }
+    _preparedRows = rows;
+    _preparedGroups = groups;
+    _zones = _options(rows.map((b) => b.zone), _allZones);
+    _managers = _options(rows.map((b) => b.zoneManager), _allZoneManagers);
+    _areas = _options(rows.map((b) => b.area), _allAreas);
+    _types = _options(rows.map((b) => b.branchType), _allTypes);
+    _active = rows.where((b) => b.isActive).length;
+    _searchIndex.clear();
+    for (final b in rows) {
+      _searchIndex[b] = [
+        b.branchName,
+        StoreBranchIdentityRegistry.displayName(b.branchName),
+        b.email,
+        b.zone,
+        b.zoneManager,
+        b.zoneManagerEmail,
+        b.area,
+        b.branchType,
+      ].join('\u0000').toLowerCase();
+    }
+  }
+
   String _query = '';
   String _zoneFilter = _allZones;
   String _zoneManagerFilter = _allZoneManagers;
@@ -46,14 +118,19 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
   String _orderDayFilter = _allOrderDays;
 
   @override
-  void initState() {
-    super.initState();
-    context.read<InventoryBloc>().add(LoadBranchSettings());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled;
+    if (active && !_wasActive) {
+      context.read<InventoryBloc>().add(LoadBranchSettings());
+    }
+    _wasActive = active;
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _viewRevision.dispose();
     super.dispose();
   }
 
@@ -61,17 +138,7 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
     final q = _query.trim().toLowerCase();
     return rows.where((b) {
       final matchesSearch =
-          q.isEmpty ||
-          b.branchName.toLowerCase().contains(q) ||
-          StoreBranchIdentityRegistry.displayName(
-            b.branchName,
-          ).toLowerCase().contains(q) ||
-          b.email.toLowerCase().contains(q) ||
-          b.zone.toLowerCase().contains(q) ||
-          b.zoneManager.toLowerCase().contains(q) ||
-          b.zoneManagerEmail.toLowerCase().contains(q) ||
-          b.area.toLowerCase().contains(q) ||
-          b.branchType.toLowerCase().contains(q);
+          q.isEmpty || (_searchIndex[b]?.contains(q) ?? false);
       final matchesZone = _zoneFilter == _allZones || b.zone == _zoneFilter;
       final matchesZoneManager =
           _zoneManagerFilter == _allZoneManagers ||
@@ -137,6 +204,7 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
           p.branchSettingsError != c.branchSettingsError ||
           p.branchSettingsMessage != c.branchSettingsMessage,
       listener: (context, state) {
+        if (!_wasActive) return;
         if (state.branchSettingsMessage.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -161,127 +229,153 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
           p.isBranchSettingsLoading != c.isBranchSettingsLoading ||
           p.isBranchSettingsSaving != c.isBranchSettingsSaving,
       builder: (context, state) {
-        final zoneOptions = _options(
-          state.branchSettings.map((b) => b.zone),
-          _allZones,
+        _prepare(state.branchSettings);
+        final header = _Header(
+          total: state.branchSettings.length,
+          active: _active,
+          inactive: state.branchSettings.length - _active,
+          onAdd: state.isBranchSettingsSaving ? null : () => _openEditor(),
         );
-        final zoneManagerOptions = _options(
-          state.branchSettings.map((b) => b.zoneManager),
-          _allZoneManagers,
-        );
-        final areaOptions = _options(
-          state.branchSettings.map((b) => b.area),
-          _allAreas,
-        );
-        final typeOptions = _options(
-          state.branchSettings.map((b) => b.branchType),
-          _allTypes,
-        );
-        const statusOptions = [_allStatuses, _activeStatus, _inactiveStatus];
-        final zoneValue = zoneOptions.contains(_zoneFilter)
-            ? _zoneFilter
-            : _allZones;
-        final zoneManagerValue = zoneManagerOptions.contains(_zoneManagerFilter)
-            ? _zoneManagerFilter
-            : _allZoneManagers;
-        final areaValue = areaOptions.contains(_areaFilter)
-            ? _areaFilter
-            : _allAreas;
-        final typeValue = typeOptions.contains(_typeFilter)
-            ? _typeFilter
-            : _allTypes;
-        final statusValue = statusOptions.contains(_statusFilter)
-            ? _statusFilter
-            : _allStatuses;
-        final orderDayValue = _weekdayOptions.contains(_orderDayFilter)
-            ? _orderDayFilter
-            : _allOrderDays;
-        _zoneFilter = zoneValue;
-        _zoneManagerFilter = zoneManagerValue;
-        _areaFilter = areaValue;
-        _typeFilter = typeValue;
-        _statusFilter = statusValue;
-        _orderDayFilter = orderDayValue;
-        final rows = _filter(state.branchSettings);
-        final active = state.branchSettings.where((b) => b.isActive).length;
-        final inactive = state.branchSettings.length - active;
+        return ValueListenableBuilder<int>(
+          valueListenable: _viewRevision,
+          builder: (context, _, _) {
+            final zoneOptions = _zones;
+            final zoneManagerOptions = _managers;
+            final areaOptions = _areas;
+            final typeOptions = _types;
+            const statusOptions = [
+              _allStatuses,
+              _activeStatus,
+              _inactiveStatus,
+            ];
+            final zoneValue = zoneOptions.contains(_zoneFilter)
+                ? _zoneFilter
+                : _allZones;
+            final zoneManagerValue =
+                zoneManagerOptions.contains(_zoneManagerFilter)
+                ? _zoneManagerFilter
+                : _allZoneManagers;
+            final areaValue = areaOptions.contains(_areaFilter)
+                ? _areaFilter
+                : _allAreas;
+            final typeValue = typeOptions.contains(_typeFilter)
+                ? _typeFilter
+                : _allTypes;
+            final statusValue = statusOptions.contains(_statusFilter)
+                ? _statusFilter
+                : _allStatuses;
+            final orderDayValue = _weekdayOptions.contains(_orderDayFilter)
+                ? _orderDayFilter
+                : _allOrderDays;
+            _zoneFilter = zoneValue;
+            _zoneManagerFilter = zoneManagerValue;
+            _areaFilter = areaValue;
+            _typeFilter = typeValue;
+            _statusFilter = statusValue;
+            _orderDayFilter = orderDayValue;
+            final rows = _filter(state.branchSettings);
 
-        return Container(
-          color: const Color(0xffF4F7FB),
-          child: Column(
-            children: [
-              _Header(
-                total: state.branchSettings.length,
-                active: active,
-                inactive: inactive,
-                onAdd: () => _openEditor(),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
-                  children: [
-                    _StatsRow(
-                      total: state.branchSettings.length,
-                      active: active,
-                      inactive: inactive,
-                    ),
-                    const SizedBox(height: 18),
-                    _Toolbar(
-                      controller: _searchController,
-                      saving: state.isBranchSettingsSaving,
-                      onChanged: (v) => setState(() => _query = v),
-                      onRefresh: () {
-                        context.read<InventoryBloc>().add(LoadBranchSettings());
-                      },
-                      zoneOptions: zoneOptions,
-                      zoneManagerOptions: zoneManagerOptions,
-                      areaOptions: areaOptions,
-                      typeOptions: typeOptions,
-                      statusOptions: statusOptions,
-                      orderDayOptions: _weekdayOptions,
-                      zoneValue: zoneValue,
-                      zoneManagerValue: zoneManagerValue,
-                      areaValue: areaValue,
-                      typeValue: typeValue,
-                      statusValue: statusValue,
-                      orderDayValue: orderDayValue,
-                      onZoneChanged: (v) =>
-                          setState(() => _zoneFilter = v ?? _allZones),
-                      onZoneManagerChanged: (v) => setState(
-                        () => _zoneManagerFilter = v ?? _allZoneManagers,
+            return Container(
+              color: const Color(0xffF4F7FB),
+              child: Column(
+                children: [
+                  header,
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Column(
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: constraints.maxHeight * .5,
+                              ),
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  children: [
+                                    _Toolbar(
+                                      controller: _searchController,
+                                      zoneOptions: zoneOptions,
+                                      zoneManagerOptions: zoneManagerOptions,
+                                      areaOptions: areaOptions,
+                                      typeOptions: typeOptions,
+                                      statusOptions: statusOptions,
+                                      orderDayOptions: _weekdayOptions,
+                                      zoneValue: zoneValue,
+                                      zoneManagerValue: zoneManagerValue,
+                                      areaValue: areaValue,
+                                      typeValue: typeValue,
+                                      statusValue: statusValue,
+                                      orderDayValue: orderDayValue,
+                                      onZoneChanged: (v) => _changeFilters(
+                                        () => _zoneFilter = v ?? _allZones,
+                                      ),
+                                      onZoneManagerChanged: (v) =>
+                                          _changeFilters(
+                                            () => _zoneManagerFilter =
+                                                v ?? _allZoneManagers,
+                                          ),
+                                      onAreaChanged: (v) => _changeFilters(
+                                        () => _areaFilter = v ?? _allAreas,
+                                      ),
+                                      onTypeChanged: (v) => _changeFilters(
+                                        () => _typeFilter = v ?? _allTypes,
+                                      ),
+                                      onStatusChanged: (v) => _changeFilters(
+                                        () => _statusFilter = v ?? _allStatuses,
+                                      ),
+                                      onOrderDayChanged: (v) => _changeFilters(
+                                        () => _orderDayFilter =
+                                            v ?? _allOrderDays,
+                                      ),
+                                      onClearFilters: () {
+                                        _changeFilters(() {
+                                          _query = '';
+                                          _zoneFilter = _allZones;
+                                          _zoneManagerFilter = _allZoneManagers;
+                                          _areaFilter = _allAreas;
+                                          _typeFilter = _allTypes;
+                                          _statusFilter = _allStatuses;
+                                          _orderDayFilter = _allOrderDays;
+                                          _searchController.clear();
+                                        });
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Expanded(
+                              child: _BranchesTable(
+                                rows: rows,
+                                exporting: _exporting,
+                                onExport: () => _export(rows),
+                                searchController: _searchController,
+                                onSearch: (value) {
+                                  final next = value.trim().toLowerCase();
+                                  if (next != _query) {
+                                    _changeFilters(() => _query = next);
+                                  }
+                                },
+                                onRefresh: () => context
+                                    .read<InventoryBloc>()
+                                    .add(LoadBranchSettings()),
+                                loading: state.isBranchSettingsLoading,
+                                total: state.branchSettings.length,
+                                saving: state.isBranchSettingsSaving,
+                                onEdit: (branch) => _openEditor(branch: branch),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      onAreaChanged: (v) =>
-                          setState(() => _areaFilter = v ?? _allAreas),
-                      onTypeChanged: (v) =>
-                          setState(() => _typeFilter = v ?? _allTypes),
-                      onStatusChanged: (v) =>
-                          setState(() => _statusFilter = v ?? _allStatuses),
-                      onOrderDayChanged: (v) =>
-                          setState(() => _orderDayFilter = v ?? _allOrderDays),
-                      onClearFilters: () {
-                        setState(() {
-                          _query = '';
-                          _zoneFilter = _allZones;
-                          _zoneManagerFilter = _allZoneManagers;
-                          _areaFilter = _allAreas;
-                          _typeFilter = _allTypes;
-                          _statusFilter = _allStatuses;
-                          _orderDayFilter = _allOrderDays;
-                          _searchController.clear();
-                        });
-                      },
                     ),
-                    const SizedBox(height: 16),
-                    _BranchesTable(
-                      rows: rows,
-                      loading: state.isBranchSettingsLoading,
-                      onEdit: (branch) => _openEditor(branch: branch),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -292,7 +386,7 @@ class _Header extends StatelessWidget {
   final int total;
   final int active;
   final int inactive;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
 
   const _Header({
     required this.total,
@@ -301,235 +395,160 @@ class _Header extends StatelessWidget {
     required this.onAdd,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(34, 28, 30, 24),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xff06B6D4), Color(0xff2563EB)],
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .16),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white.withValues(alpha: .24)),
-            ),
-            child: const Icon(
-              Icons.tune_rounded,
-              color: Colors.white,
-              size: 30,
-            ),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Branch Setting',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Manage branch limits, order days, submit window, zones, area, and activation.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: .88),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _HeaderMetric(label: 'Total', value: '$total'),
-          const SizedBox(width: 10),
-          _HeaderMetric(label: 'Active', value: '$active'),
-          const SizedBox(width: 10),
-          _HeaderMetric(label: 'Inactive', value: '$inactive'),
-          const SizedBox(width: 14),
-          FilledButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add_business_rounded),
-            label: const Text('Add Branch'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xff2563EB),
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-              textStyle: const TextStyle(fontWeight: FontWeight.w900),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeaderMetric extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _HeaderMetric({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 90,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .15),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: .20)),
-      ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: .78),
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w900,
-              fontSize: 20,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatsRow extends StatelessWidget {
-  final int total;
-  final int active;
-  final int inactive;
-
-  const _StatsRow({
-    required this.total,
-    required this.active,
-    required this.inactive,
-  });
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _metrics({bool expanded = false}) {
+    final metrics = [
+      _HeaderMetric(label: 'Total', value: '$total'),
+      _HeaderMetric(label: 'Active', value: '$active'),
+      _HeaderMetric(label: 'Inactive', value: '$inactive'),
+    ];
     return Row(
+      mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
       children: [
-        _StatCard(
-          title: 'Total Branches',
-          value: '$total',
-          icon: Icons.storefront_rounded,
-          color: const Color(0xff2563EB),
-        ),
-        const SizedBox(width: 14),
-        _StatCard(
-          title: 'Active Branches',
-          value: '$active',
-          icon: Icons.check_circle_rounded,
-          color: const Color(0xff10B981),
-        ),
-        const SizedBox(width: 14),
-        _StatCard(
-          title: 'Inactive',
-          value: '$inactive',
-          icon: Icons.pause_circle_filled_rounded,
-          color: const Color(0xffEF4444),
-        ),
+        for (var i = 0; i < metrics.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          if (expanded)
+            Expanded(child: metrics[i])
+          else
+            SizedBox(width: 90, child: metrics[i]),
+        ],
       ],
     );
   }
-}
-
-class _StatCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color color;
-
-  const _StatCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
 
   @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xffE2E8F0)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: .035),
-              blurRadius: 16,
-              offset: const Offset(0, 8),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final compact = size.maxWidth < 900;
+      final add = FilledButton.icon(
+        onPressed: onAdd,
+        icon: const Icon(Icons.add_business_rounded, size: 18),
+        label: const Text('Add Branch'),
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xff2563EB),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        ),
+      );
+      final title = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Branch Setting',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 24 : 30,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 5),
+            Text(
+              'Manage branch limits, order days, submit window, zones, area, and activation.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: .88),
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
+        ],
+      );
+      return Container(
+        key: const ValueKey('branch-settings-header'),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 20 : 30,
+          vertical: compact ? 18 : 24,
         ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: color),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xff06B6D4), Color(0xff2563EB)],
+          ),
+        ),
+        child: compact
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Color(0xff64748B),
-                      fontWeight: FontWeight.w700,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      const SizedBox(width: 8),
+                      add,
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  _metrics(expanded: true),
+                ],
+              )
+            : Row(
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .24),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.tune_rounded,
+                      color: Colors.white,
+                      size: 30,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      color: Color(0xff0F172A),
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
+                  const SizedBox(width: 18),
+                  Expanded(child: title),
+                  const SizedBox(width: 20),
+                  _metrics(),
+                  const SizedBox(width: 14),
+                  add,
                 ],
               ),
-            ),
-          ],
+      );
+    },
+  );
+}
+
+class _HeaderMetric extends StatelessWidget {
+  const _HeaderMetric({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => Container(
+    key: ValueKey('branch-header-${label.toLowerCase()}'),
+    height: 76,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .16),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: Colors.white.withValues(alpha: .24)),
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: .85),
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-      ),
-    );
-  }
+        const SizedBox(height: 5),
+        Text(
+          value,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Toolbar extends StatelessWidget {
   final TextEditingController controller;
-  final bool saving;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onRefresh;
   final List<String> zoneOptions;
   final List<String> zoneManagerOptions;
   final List<String> areaOptions;
@@ -552,9 +571,6 @@ class _Toolbar extends StatelessWidget {
 
   const _Toolbar({
     required this.controller,
-    required this.saving,
-    required this.onChanged,
-    required this.onRefresh,
     required this.zoneOptions,
     required this.zoneManagerOptions,
     required this.areaOptions,
@@ -586,162 +602,88 @@ class _Toolbar extends StatelessWidget {
         typeValue != _BranchSettingPageState._allTypes ||
         statusValue != _BranchSettingPageState._allStatuses ||
         orderDayValue != _BranchSettingPageState._allOrderDays;
-
+    final filters = <Widget>[
+      _FilterDropdown(
+        label: 'Status',
+        icon: Icons.verified_rounded,
+        value: statusValue,
+        values: statusOptions,
+        onChanged: onStatusChanged,
+        color: const Color(0xff10B981),
+      ),
+      _FilterDropdown(
+        label: 'Order Day',
+        icon: Icons.event_available_rounded,
+        value: orderDayValue,
+        values: orderDayOptions,
+        onChanged: onOrderDayChanged,
+        color: const Color(0xffF59E0B),
+      ),
+      _FilterDropdown(
+        label: 'Zone',
+        icon: Icons.place_rounded,
+        value: zoneValue,
+        values: zoneOptions,
+        onChanged: onZoneChanged,
+        color: const Color(0xff2563EB),
+      ),
+      _FilterDropdown(
+        label: 'Zone Manager',
+        icon: Icons.supervisor_account_rounded,
+        value: zoneManagerValue,
+        values: zoneManagerOptions,
+        onChanged: onZoneManagerChanged,
+        color: AppColors.secondaryColor,
+      ),
+      _FilterDropdown(
+        label: 'Area',
+        icon: Icons.map_rounded,
+        value: areaValue,
+        values: areaOptions,
+        onChanged: onAreaChanged,
+        color: const Color(0xff0D9488),
+      ),
+      _FilterDropdown(
+        label: 'Branch Type',
+        icon: Icons.storefront_rounded,
+        value: typeValue,
+        values: typeOptions,
+        onChanged: onTypeChanged,
+        color: const Color(0xff7C3AED),
+      ),
+    ];
     return Container(
-      padding: const EdgeInsets.all(16),
+      key: const ValueKey('branch-settings-filters'),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xffD8E5F3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .035),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
-      child: Column(
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final filterRow = Row(
             children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  onChanged: onChanged,
-                  decoration: InputDecoration(
-                    hintText:
-                        'Search branch, email, zone, manager, area, or type...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    filled: true,
-                    fillColor: AppColors.backgroundWidget,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 18),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: AppColors.primaryColor,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: AppColors.primaryColor,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: AppColors.primaryColor,
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              IconButton.filledTonal(
-                onPressed: saving ? null : onRefresh,
-                icon: const Icon(
-                  Icons.refresh_rounded,
-                  color: AppColors.primaryColor,
-                ),
-                style: IconButton.styleFrom(backgroundColor: Colors.white),
-                tooltip: 'Refresh branches',
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 210,
-                child: _FilterDropdown(
-                  label: 'Status',
-                  icon: Icons.verified_rounded,
-                  value: statusValue,
-                  values: statusOptions,
-                  onChanged: onStatusChanged,
-                  color: const Color(0xff10B981),
-                ),
-              ),
-              SizedBox(
-                width: 230,
-                child: _FilterDropdown(
-                  label: 'Order Day',
-                  icon: Icons.event_available_rounded,
-                  value: orderDayValue,
-                  values: orderDayOptions,
-                  onChanged: onOrderDayChanged,
-                  color: const Color(0xffF59E0B),
-                ),
-              ),
-              SizedBox(
-                width: 230,
-                child: _FilterDropdown(
-                  label: 'Zone',
-                  icon: Icons.place_rounded,
-                  value: zoneValue,
-                  values: zoneOptions,
-                  onChanged: onZoneChanged,
-                  color: const Color(0xff2563EB),
-                ),
-              ),
-              SizedBox(
-                width: 260,
-                child: _FilterDropdown(
-                  label: 'Zone Manager',
-                  icon: Icons.supervisor_account_rounded,
-                  value: zoneManagerValue,
-                  values: zoneManagerOptions,
-                  onChanged: onZoneManagerChanged,
-                  color: AppColors.secondaryColor,
-                ),
-              ),
-              SizedBox(
-                width: 250,
-                child: _FilterDropdown(
-                  label: 'Area',
-                  icon: Icons.map_rounded,
-                  value: areaValue,
-                  values: areaOptions,
-                  onChanged: onAreaChanged,
-                  color: const Color(0xff0D9488),
-                ),
-              ),
-              SizedBox(
-                width: 250,
-                child: _FilterDropdown(
-                  label: 'Branch Type',
-                  icon: Icons.storefront_rounded,
-                  value: typeValue,
-                  values: typeOptions,
-                  onChanged: onTypeChanged,
-                  color: const Color(0xff7C3AED),
-                ),
-              ),
-              OutlinedButton.icon(
+              for (var i = 0; i < filters.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: filters[i]),
+              ],
+              const SizedBox(width: 10),
+              IconButton.outlined(
+                tooltip: 'Clear filters',
                 onPressed: hasFilters ? onClearFilters : null,
                 icon: const Icon(Icons.filter_alt_off_rounded),
-                label: const Text('Clear'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 18,
-                  ),
-                  foregroundColor: const Color(0xffEF4444),
-                  side: BorderSide(
-                    color: hasFilters
-                        ? const Color(0xffFCA5A5)
-                        : const Color(0xffE2E8F0),
-                  ),
-                ),
+                style: IconButton.styleFrom(foregroundColor: Colors.black),
               ),
             ],
-          ),
-        ],
+          );
+          if (constraints.maxWidth >= 1000) return filterRow;
+          return SingleChildScrollView(
+            key: const ValueKey('branch-settings-filter-scroll'),
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(width: 1140, child: filterRow),
+          );
+        },
       ),
     );
   }
@@ -808,153 +750,356 @@ class _FilterDropdown extends StatelessWidget {
   }
 }
 
-class _BranchesTable extends StatelessWidget {
+class _BranchesTable extends StatefulWidget {
   final List<BranchSetting> rows;
-  final bool loading;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearch;
+  final VoidCallback onRefresh;
+  final VoidCallback onExport;
+  final bool exporting;
+  final bool loading, saving;
+  final int total;
   final ValueChanged<BranchSetting> onEdit;
-
   const _BranchesTable({
     required this.rows,
+    required this.searchController,
+    required this.onSearch,
+    required this.onRefresh,
+    required this.onExport,
+    required this.exporting,
     required this.loading,
+    required this.saving,
+    required this.total,
     required this.onEdit,
   });
+  @override
+  State<_BranchesTable> createState() => _BranchesTableState();
+}
+
+class _BranchesTableState extends State<_BranchesTable> {
+  static const _widths = <double>[
+    240,
+    110,
+    140,
+    240,
+    150,
+    140,
+    220,
+    130,
+    160,
+    360,
+    110,
+  ];
+  static const _labels = [
+    'Branch',
+    'Status',
+    'Zone',
+    'Zone Manager',
+    'Area',
+    'Type',
+    'Order Days',
+    'Orders / Week',
+    'Submit Window',
+    'Limits',
+    'Action',
+  ];
+  final _horizontal = ScrollController();
+  final _vertical = ScrollController();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xffD8E5F3)),
+  void didUpdateWidget(covariant _BranchesTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    var sameOrder = oldWidget.rows.length == widget.rows.length;
+    if (sameOrder) {
+      for (var i = 0; i < widget.rows.length; i++) {
+        if (oldWidget.rows[i].branchName != widget.rows[i].branchName) {
+          sameOrder = false;
+          break;
+        }
+      }
+    }
+    if (!sameOrder) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _vertical.hasClients) _vertical.jumpTo(0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _horizontal.dispose();
+    _vertical.dispose();
+    super.dispose();
+  }
+
+  Widget _cells(List<Widget> cells, {bool heading = false}) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < cells.length; i++)
+        Container(
+          width: _widths[i],
+          decoration: BoxDecoration(
+            border: i < cells.length - 1
+                ? Border(
+                    right: BorderSide(
+                      color: heading
+                          ? const Color(0xff7194C2)
+                          : const Color(0xffC7D5E6),
+                    ),
+                  )
+                : null,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(alignment: Alignment.centerLeft, child: cells[i]),
+          ),
+        ),
+    ],
+  );
+
+  Widget _row(BranchSetting b, int index) => Container(
+    key: ValueKey('branch-row-${b.branchName}'),
+    alignment: Alignment.centerLeft,
+    decoration: BoxDecoration(
+      color: index.isEven ? Colors.white : const Color(0xffF4F8FD),
+      border: const Border(bottom: BorderSide(color: Color(0xffC7D5E6))),
+    ),
+    child: _cells([
+      _BranchNameCell(branch: b),
+      _StatusPill(active: b.isActive),
+      _InfoPill(text: b.zone, color: const Color(0xff2563EB), width: 110),
+      _ZoneManagerCell(branch: b),
+      _InfoPill(text: b.area, color: const Color(0xff0D9488), width: 120),
+      _TypePill(type: b.branchType),
+      _DaysWrap(days: b.orderDays),
+      Tooltip(
+        message: 'Scheduled orders per week',
+        child: Text(
+          '${b.ordersPerWeek}',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0xffE2E8F0))),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.settings_suggest_rounded,
-                  color: Color(0xff0EA5E9),
-                ),
-                const SizedBox(width: 10),
-                const Text(
+      SelectableText(
+        '${b.submitStartHour}:00 -> ${b.submitEndHour}:00',
+        style: const TextStyle(fontWeight: FontWeight.w800),
+      ),
+      _LimitsCell(branch: b),
+      Tooltip(
+        message:
+            'Edit ${StoreBranchIdentityRegistry.displayName(b.branchName)}',
+        child: FilledButton(
+          onPressed: widget.saving ? null : () => widget.onEdit(b),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xff2563EB),
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Edit'),
+        ),
+      ),
+    ]),
+  );
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xffB9CCE5), width: 1.2),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.settings_suggest_rounded,
+                color: Color(0xff2563EB),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
                   'Branches Configuration',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xff0F172A),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+              ),
+              Text(
+                '${widget.rows.length} / ${widget.total}',
+                key: const ValueKey('branch-results-count'),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(width: 12),
+              Tooltip(
+                message:
+                    'Export all branches matching the current search and filters',
+                child: FilledButton.icon(
+                  onPressed:
+                      widget.loading ||
+                          widget.saving ||
+                          widget.exporting ||
+                          widget.rows.isEmpty
+                      ? null
+                      : widget.onExport,
+                  icon: widget.exporting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Export'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xff2563EB),
+                    foregroundColor: Colors.white,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          if (loading)
-            const Padding(
-              padding: EdgeInsets.all(42),
-              child: Center(
-                child: CircularProgressIndicator(color: AppColors.primaryColor),
-              ),
-            )
-          else if (rows.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(42),
-              child: Text(
-                'No branches found.',
-                style: TextStyle(color: Color(0xff64748B)),
-              ),
-            )
-          else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowColor: const WidgetStatePropertyAll(
-                  Color(0xffEAF4FF),
-                ),
-                headingTextStyle: const TextStyle(
-                  color: Color(0xff334155),
-                  fontWeight: FontWeight.w900,
-                ),
-                dataTextStyle: const TextStyle(
-                  color: Color(0xff0F172A),
-                  fontWeight: FontWeight.w700,
-                ),
-                dataRowMinHeight: 70,
-                dataRowMaxHeight: 88,
-                headingRowHeight: 58,
-                columnSpacing: 18,
-                horizontalMargin: 18,
-                dividerThickness: .8,
-                border: TableBorder.all(color: const Color(0xffE2E8F0)),
-                columns: const [
-                  DataColumn(label: Text('Branch')),
-                  DataColumn(label: Text('Status')),
-                  DataColumn(label: Text('Zone')),
-                  DataColumn(label: Text('Zone Manager')),
-                  DataColumn(label: Text('Area')),
-                  DataColumn(label: Text('Type')),
-                  DataColumn(label: Text('Order Days')),
-                  DataColumn(label: Text('Submit Window')),
-                  DataColumn(label: Text('Limits')),
-                  DataColumn(label: Text('Action')),
-                ],
-                rows: rows.asMap().entries.map((entry) {
-                  final b = entry.value;
-                  return DataRow(
-                    color: WidgetStatePropertyAll(
-                      entry.key.isEven ? Colors.white : const Color(0xffF8FAFC),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('branch-settings-search'),
+                  controller: widget.searchController,
+                  onChanged: widget.onSearch,
+                  decoration: InputDecoration(
+                    hintText:
+                        'Search branch, email, zone, manager, area, or type...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    filled: true,
+                    fillColor: const Color(0xffF4F8FD),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
                     ),
-                    cells: [
-                      DataCell(_BranchNameCell(branch: b)),
-                      DataCell(_StatusPill(active: b.isActive)),
-                      DataCell(
-                        _InfoPill(
-                          text: b.zone,
-                          color: const Color(0xff2563EB),
-                          width: 110,
-                        ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xffCFDDF0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xffCFDDF0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: Color(0xff2563EB),
+                        width: 1.4,
                       ),
-                      DataCell(_ZoneManagerCell(branch: b)),
-                      DataCell(
-                        _InfoPill(
-                          text: b.area,
-                          color: const Color(0xff0D9488),
-                          width: 120,
-                        ),
-                      ),
-                      DataCell(_TypePill(type: b.branchType)),
-                      DataCell(_DaysWrap(days: b.orderDays)),
-                      DataCell(
-                        SelectableText(
-                          '${b.submitStartHour}:00 -> ${b.submitEndHour}:00',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                      DataCell(_LimitsCell(branch: b)),
-                      DataCell(
-                        FilledButton.icon(
-                          onPressed: () => onEdit(b),
-                          icon: const Icon(Icons.edit_rounded, size: 18),
-                          label: const Text('Edit'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xff2563EB),
-                            foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Refresh branches',
+                onPressed: widget.loading || widget.saving
+                    ? null
+                    : widget.onRefresh,
+                icon: const Icon(Icons.refresh_rounded, color: Colors.black),
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xffEDF3FC),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 3,
+          child: widget.loading
+              ? const LinearProgressIndicator()
+              : const SizedBox.shrink(),
+        ),
+        Expanded(
+          child: widget.rows.isEmpty
+              ? Center(
+                  child: widget.loading
+                      ? const CircularProgressIndicator()
+                      : const Text('No branches found.'),
+                )
+              : LayoutBuilder(
+                  builder: (context, size) => Scrollbar(
+                    controller: _vertical,
+                    thumbVisibility: true,
+                    notificationPredicate: (n) =>
+                        n.metrics.axis == Axis.vertical,
+                    child: Scrollbar(
+                      controller: _horizontal,
+                      thumbVisibility: true,
+                      notificationPredicate: (n) =>
+                          n.metrics.axis == Axis.horizontal,
+                      child: SingleChildScrollView(
+                        controller: _horizontal,
+                        scrollDirection: Axis.horizontal,
+                        child: Container(
+                          width: _widths.reduce((a, b) => a + b),
+                          height: size.maxHeight,
+                          foregroundDecoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xffB9CCE5)),
+                          ),
+                          child: Column(
+                            children: [
+                              Container(
+                                key: const ValueKey(
+                                  'branch-settings-column-headings',
+                                ),
+                                height: 48,
+                                alignment: Alignment.centerLeft,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Color(0xff163D7A),
+                                      Color(0xff2563A4),
+                                    ],
+                                  ),
+                                ),
+                                child: _cells([
+                                  for (final label in _labels)
+                                    Text(
+                                      label,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                ], heading: true),
+                              ),
+                              Expanded(
+                                child: ListView.builder(
+                                  key: const PageStorageKey(
+                                    'branch-settings-rows',
+                                  ),
+                                  controller: _vertical,
+                                  itemExtent: 96,
+                                  scrollCacheExtent:
+                                      const ScrollCacheExtent.pixels(192),
+                                  padding: const EdgeInsets.only(bottom: 16),
+                                  itemCount: widget.rows.length,
+                                  itemBuilder: (_, index) =>
+                                      _row(widget.rows[index], index),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  );
-                }).toList(),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _BranchNameCell extends StatelessWidget {
@@ -1550,28 +1695,31 @@ class _BranchSettingDialogState extends State<_BranchSettingDialog> {
                       ],
                     ),
                     const SizedBox(height: 22),
-                    SwitchListTile(
-                      value: _value.isActive,
-                      onChanged: (v) {
-                        setState(() {
-                          _value = _value.copyWith(isActive: v);
-                        });
-                      },
-                      activeThumbColor: AppColors.primaryColor,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: const BorderSide(color: Color(0xffD8E5F3)),
-                      ),
-                      title: const Text(
-                        'Active Branch',
-                        style: TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                      subtitle: const Text(
-                        'Turn off to hide this branch from active order flows.',
+                    Material(
+                      color: Colors.transparent,
+                      child: SwitchListTile(
+                        value: _value.isActive,
+                        onChanged: (v) {
+                          setState(() {
+                            _value = _value.copyWith(isActive: v);
+                          });
+                        },
+                        activeThumbColor: AppColors.primaryColor,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(color: Color(0xffD8E5F3)),
+                        ),
+                        title: const Text(
+                          'Active Branch',
+                          style: TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                        subtitle: const Text(
+                          'Turn off to hide this branch from active order flows.',
+                        ),
                       ),
                     ),
                   ],
