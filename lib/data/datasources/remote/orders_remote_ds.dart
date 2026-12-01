@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/config/additional_order_closure.dart';
+
 class OrdersRemoteDs {
   final SupabaseClient client;
   OrdersRemoteDs(this.client);
@@ -292,6 +294,17 @@ total_sales_last_90_days,
     required List<Map<String, dynamic>> rows,
   }) async {
     if (rows.isEmpty) return;
+
+    // Recheck server settings when sending, including previously saved drafts.
+    // The database trigger also fences clients that loaded before the closure.
+    final branch = await client
+        .from('branches')
+        .select('additional_order_limit')
+        .eq('branch_name', branchName)
+        .single();
+    if (AdditionalOrderClosure.isClosed(branch['additional_order_limit'])) {
+      throw const AdditionalOrdersClosedException();
+    }
 
     const chunkSize = 500;
     for (var i = 0; i < rows.length; i += chunkSize) {

@@ -1490,6 +1490,7 @@ class _BranchOrdersScreenState extends State<BranchOrdersScreen> {
                                                       label: 'Send Additional',
                                                       icon: Icons
                                                           .add_box_outlined,
+                                                      iconColor: Colors.black,
                                                       badgeCount: draftAddCount,
                                                       color: AppColors
                                                           .secondaryColor,

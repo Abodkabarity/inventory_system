@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../core/config/additional_order_closure.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/daily_order_row.dart';
 import '../bloc/order_bloc/orders_bloc.dart';
@@ -16,6 +17,7 @@ import '../widgets/additional_requests_tracking_dialog.dart';
 import '../widgets/max_side_panel.dart';
 import '../widgets/mismatch_side_panel.dart';
 import '../widgets/review_changes_dialog.dart';
+import '../widgets/store_closed_dialog.dart';
 
 class BranchOrdersActions {
   static Future<void> openTrackingDialog(BuildContext context) async {
@@ -632,6 +634,13 @@ class BranchOrdersActions {
     final bloc = context.read<OrdersBloc>();
 
     final latestState = bloc.state;
+    if (AdditionalOrderClosure.isClosed(latestState.additionalOrderLimit)) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => const StoreClosedDialog(),
+      );
+      return;
+    }
     showDialog(
       context: context,
       barrierDismissible: false,

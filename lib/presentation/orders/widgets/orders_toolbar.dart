@@ -91,6 +91,7 @@ class OrdersToolbar extends StatefulWidget {
     int badgeCount = 0,
     bool filled = true, // default filled like Clear
     Color? color,
+    Color? iconColor,
     String? tooltip,
   }) {
     final bg = color ?? AppColors.primaryColor;
@@ -114,7 +115,7 @@ class OrdersToolbar extends StatefulWidget {
       child: filled
           ? ElevatedButton.icon(
               onPressed: onPressed,
-              icon: Icon(icon, size: 18, color: Colors.white),
+              icon: Icon(icon, size: 18, color: iconColor ?? Colors.white),
               label: labelWidget,
               style: ElevatedButton.styleFrom(
                 backgroundColor: bg,
@@ -128,7 +129,7 @@ class OrdersToolbar extends StatefulWidget {
             )
           : OutlinedButton.icon(
               onPressed: onPressed,
-              icon: Icon(icon, size: 18, color: bg),
+              icon: Icon(icon, size: 18, color: iconColor ?? bg),
               label: DefaultTextStyle.merge(
                 style: TextStyle(color: bg, fontWeight: FontWeight.bold),
                 child: labelWidget,
@@ -320,6 +321,8 @@ class _OrdersToolbarState extends State<OrdersToolbar> {
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: Colors.deepOrangeAccent,
+                      foregroundColor: Colors.white,
+                      iconColor: Colors.white,
                       padding: EdgeInsets.symmetric(
                         horizontal: 14.w,
                         vertical: 12.h,
@@ -343,6 +346,8 @@ class _OrdersToolbarState extends State<OrdersToolbar> {
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: Colors.yellow.shade800,
+                      foregroundColor: Colors.white,
+                      iconColor: Colors.white,
                       padding: EdgeInsets.symmetric(
                         horizontal: 14.w,
                         vertical: 12.h,
