@@ -1,5 +1,26 @@
 # Additional orders Store closure — 1 December 2026
 
+## Reopened on 4 December 2026
+
+The user requested restoring the usual message after the holiday ended.
+Restored all 64 branch limits from the verified original backup: 62 branches
+at 15, one at 10 and one at 20. All 64 match their saved values; no zero limits
+remain. The restoration changed only branch limits that were still zero.
+
+Removed the temporary Store Closed dialog and all holiday dates from the app.
+The original Additional Order Limit Reached dialog is restored. Kept the
+server/client zero-limit safeguards, using `Maximum additional requests allowed: 0`
+instead of holiday copy. Existing requests, drafts and toolbar colors are unchanged.
+Installed `20261204081824_additional_orders_restore_limit_notice`.
+
+Live rollback verification permits a request at the restored positive limit,
+rejects zero with the usual message and retains no test requests. The private
+guard is still execute-revoked with an empty search path; advisors report no
+finding for it. Publication is isolated in `reopen-additional-20261204`.
+All three HTTP tests and scoped Dart analysis passed.
+
+The sections below record the original closure and its verification.
+
 The user requested `additional_order_limit = 0` for every branch and an English
 notice for the Wednesday/Thursday Store closure, reopening Friday, 4 December 2026.
 

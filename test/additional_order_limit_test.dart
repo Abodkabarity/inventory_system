@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:daily_order/core/config/additional_order_closure.dart';
+import 'package:daily_order/core/config/additional_order_limit.dart';
 import 'package:daily_order/data/datasources/remote/orders_remote_ds.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -71,10 +71,10 @@ void main() {
         await expectLater(
           send,
           throwsA(
-            isA<AdditionalOrdersClosedException>().having(
+            isA<AdditionalOrderLimitException>().having(
               (error) => error.toString(),
               'notice',
-              AdditionalOrderClosure.message,
+              'Maximum additional requests allowed: 0',
             ),
           ),
         );
