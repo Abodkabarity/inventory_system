@@ -37,6 +37,11 @@ import 'stock_check_page.dart';
 import 'stock_management_page.dart';
 import 'stock_catalog_page.dart';
 import 'stock_expiry_page.dart';
+import 'upp_index_page.dart';
+import 'doh_drug_page.dart';
+import 'upp_files_page.dart';
+import 'upp_delivery_note_page.dart';
+import 'upp_tibah_refill_page.dart';
 import '../../../data/datasources/remote/stock_expiry_remote_ds.dart';
 
 class InventoryDashboardPage extends StatelessWidget {
@@ -334,5 +339,15 @@ Widget _buildPage(
       return const SalesReportPage();
     case InventoryPageType.branchSetting:
       return const BranchSettingPage();
+    case InventoryPageType.uppIndex:
+      return const UppIndexPage();
+    case InventoryPageType.dohDrug:
+      return const DohDrugPage();
+    case InventoryPageType.uppFiles:
+      return const UppFilesPage();
+    case InventoryPageType.uppDeliveryNote:
+      return const UppDeliveryNotePage();
+    case InventoryPageType.uppTibahRefill:
+      return const UppTibahRefillPage();
   }
 }

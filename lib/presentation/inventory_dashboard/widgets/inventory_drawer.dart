@@ -57,6 +57,7 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
   bool _operationsExpanded = true;
   bool _analyticsExpanded = true;
   bool _configurationExpanded = true;
+  bool _uppAnalysisExpanded = true;
 
   static const String _trackerLastSeenKey = 'inventory_tracker_last_seen_at';
 
@@ -478,6 +479,67 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
                   ),
 
                   const SizedBox(height: 12),
+
+                  if (!viewOnly) ...[
+                    _drawerSection(
+                      title: 'UPP Analysis',
+                      icon: Icons.hub_outlined,
+                      expanded: _uppAnalysisExpanded,
+                      active: {
+                        InventoryPageType.uppIndex,
+                        InventoryPageType.dohDrug,
+                        InventoryPageType.uppFiles,
+                        InventoryPageType.uppDeliveryNote,
+                        InventoryPageType.uppTibahRefill,
+                      }.contains(currentPage),
+                      onToggle: () => setState(
+                        () => _uppAnalysisExpanded = !_uppAnalysisExpanded,
+                      ),
+                      children: [
+                        _menuItem(
+                          context: context,
+                          state: state,
+                          page: InventoryPageType.uppTibahRefill,
+                          icon: Icons.medication_liquid_outlined,
+                          title: 'UPP Tibah Refill',
+                          nested: true,
+                        ),
+                        _menuItem(
+                          context: context,
+                          state: state,
+                          page: InventoryPageType.uppIndex,
+                          icon: Icons.link_rounded,
+                          title: 'Product Index',
+                          nested: true,
+                        ),
+                        _menuItem(
+                          context: context,
+                          state: state,
+                          page: InventoryPageType.dohDrug,
+                          icon: Icons.medication_outlined,
+                          title: 'DOH Drug',
+                          nested: true,
+                        ),
+                        _menuItem(
+                          context: context,
+                          state: state,
+                          page: InventoryPageType.uppFiles,
+                          icon: Icons.folder_copy_outlined,
+                          title: 'UPP Files',
+                          nested: true,
+                        ),
+                        _menuItem(
+                          context: context,
+                          state: state,
+                          page: InventoryPageType.uppDeliveryNote,
+                          icon: Icons.local_shipping_outlined,
+                          title: 'UPP Delivery Note',
+                          nested: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   if (!viewOnly)
                     _drawerSection(

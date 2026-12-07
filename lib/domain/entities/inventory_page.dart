@@ -25,4 +25,9 @@ enum InventoryPageType {
   fillRateKpi,
   branchSetting,
   salesReport,
+  uppIndex,
+  dohDrug,
+  uppFiles,
+  uppDeliveryNote,
+  uppTibahRefill,
 }

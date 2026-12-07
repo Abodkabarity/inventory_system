@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
 import 'dart:html' as html;
+import 'dart:typed_data';
 import 'stock_excel_report.dart';
 import 'stock_check_kpi_export_worker.dart';
 
@@ -17,6 +18,10 @@ Future<void> saveExcel(StockExcelReport report, String fileName) async {
     sheetName: report.sheetName,
     columnTypes: report.types,
   );
+  await saveExcelBytes(bytes, fileName);
+}
+
+Future<void> saveExcelBytes(Uint8List bytes, String fileName) async {
   final url = html.Url.createObjectUrlFromBlob(
     html.Blob([
       bytes,

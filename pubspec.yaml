@@ -95,6 +95,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
+    - assets/templates/doh_drugs_template.xlsx
     - assets/images/
     - assets/images/order_guide/
     - assets/sounds/
