@@ -560,13 +560,6 @@ class _UppTibahRefillPageState extends State<UppTibahRefillPage> {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          IconButton(
-            tooltip: 'Sources & calculation rules',
-            onPressed: _register == null
-                ? null
-                : () => showTibahRefillSources(context, _register!),
-            icon: const Icon(Icons.help_outline, color: Colors.black, size: 21),
-          ),
           OutlinedButton.icon(
             style: AppButtonColors.plain,
             onPressed: _loading ? null : () => _load(force: true),

@@ -324,7 +324,7 @@ void main() {
       expect(find.text('D-001'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Sources & calculation rules'));
+      await tester.tap(find.text('Sources'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.textContaining('10-day TODAY rule'),
