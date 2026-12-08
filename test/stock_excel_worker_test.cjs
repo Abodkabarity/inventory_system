@@ -75,6 +75,18 @@ async function build(start, rows, workerScript = script) {
   }
 
   // Existing KPI clients retain both sheets and the original score format.
+  const fractional = new ExcelJS.Workbook();
+  await fractional.xlsx.load(await build({singleReport: true, sheetName: 'Near Expiry',
+    detailHeaders: ['Item Code', 'Quantity', 'Unit'], detailWidths: [20, 20, 20],
+    columnTypes: ['text', 'number', 'text']}, [['00123', 2/3, 'BOX'], ['00456', .001, 'BOX']]));
+  assert.equal(fractional.worksheets[0].getCell('B2').value, 2/3);
+  assert.equal(fractional.worksheets[0].getCell('B3').value, .001);
+  assert.equal(fractional.worksheets[0].getCell('B3').numFmt, '#,##0.########');
+  const ordinary = new ExcelJS.Workbook();
+  await ordinary.xlsx.load(await build({singleReport: true, sheetName: 'Stock Overview',
+    detailHeaders: ['Quantity'], detailWidths: [20], columnTypes: ['number']}, [[1.25]]));
+  assert.equal(ordinary.worksheets[0].getCell('A2').numFmt, '#,##0.##');
+
   const kpi = await build({summaryHeaders: ['Branch'], summaryWidths: [20], summaryRows: [['A']],
     detailHeaders: ['Branch', 'Item', 'Name', 'A', 'B', 'C', 'Difference | Total', 'Accuracy %'],
     detailWidths: Array(8).fill(20)}, [['A', '001', 'Product', 1, 2, 3, 0, 100]], kpiScript);

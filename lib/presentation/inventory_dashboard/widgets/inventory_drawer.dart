@@ -1,4 +1,5 @@
 import '../../../core/config/online_overview_local_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -74,6 +75,7 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
     InventoryPageType.itemsTracker,
     InventoryPageType.allocation,
     InventoryPageType.stockCheck,
+    InventoryPageType.nearExpirySubmissions,
     InventoryPageType.branchSubmissionTracker,
     InventoryPageType.branchesTracker,
   };
@@ -347,6 +349,15 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
                           title: 'Stock Check',
                           nested: true,
                         ),
+                        if (kIsWeb && !widget.categoryOnly)
+                          _menuItem(
+                            context: context,
+                            state: state,
+                            page: InventoryPageType.nearExpirySubmissions,
+                            icon: Icons.event_available_outlined,
+                            title: 'Near Expiry',
+                            nested: true,
+                          ),
                         _menuItem(
                           context: context,
                           state: state,

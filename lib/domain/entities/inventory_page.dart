@@ -30,4 +30,5 @@ enum InventoryPageType {
   uppFiles,
   uppDeliveryNote,
   uppTibahRefill,
+  nearExpirySubmissions,
 }

@@ -29,6 +29,7 @@ import 'branch_setting_page.dart';
 import 'branches_tracker_page.dart';
 import 'formulary_page.dart';
 import 'inventory_daily_order_page.dart';
+import 'inventory_near_expiry_page.dart';
 import 'max_adjustment_page.dart';
 import 'mismatch_page.dart';
 import 'order_edit_analysis_page.dart';
@@ -312,6 +313,8 @@ Widget _buildPage(
       return AllocationPage(runDate: runDate);
     case InventoryPageType.stockCheck:
       return StockCheckPage(runDate: runDate);
+    case InventoryPageType.nearExpirySubmissions:
+      return const InventoryNearExpiryPage();
     case InventoryPageType.stockManagement:
       return const StockCatalogPage();
     case InventoryPageType.mrnOverview:

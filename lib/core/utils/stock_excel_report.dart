@@ -166,7 +166,11 @@ class StockExcelReport {
               ..setNumber(
                 value.toDouble() / (types[col] == 'percent' ? 100 : 1),
               )
-              ..numberFormat = types[col] == 'percent' ? '0.0%' : '#,##0.##';
+              ..numberFormat = types[col] == 'percent'
+                  ? '0.0%'
+                  : sheetName == 'Near Expiry'
+                  ? '#,##0.########'
+                  : '#,##0.##';
             cell.cellStyle.hAlign = xlsio.HAlignType.right;
           } else if (types[col] == 'date' &&
               DateTime.tryParse(value.toString()) != null) {

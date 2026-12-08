@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -16,6 +17,7 @@ import '../../../domain/entities/daily_order_row.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/bloc/auth_state.dart';
+import '../../branch_near_expiry/branch_near_expiry_page.dart';
 import '../../insurance_assistant/page/insurance_assistant_page.dart';
 import '../bloc/order_bloc/orders_bloc.dart';
 import '../bloc/order_bloc/orders_event.dart';
@@ -282,6 +284,24 @@ class _BranchOrdersScreenState extends State<BranchOrdersScreen> {
       _showGuidePage = false;
       _ordersDrawerOpen = false;
     });
+  }
+
+  Future<void> _openBranchNearExpiryPage() async {
+    final branchName = context.read<OrdersBloc>().state.branchName;
+    setState(() => _ordersDrawerOpen = false);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageContext) => Scaffold(
+          body: SafeArea(
+            child: BranchNearExpiryPage(
+              branchName: branchName,
+              onBack: () => Navigator.of(pageContext).pop(),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) _openOrderPage();
   }
 
   void _openInsuranceAssistantPage() {
@@ -2330,6 +2350,7 @@ class _BranchOrdersScreenState extends State<BranchOrdersScreen> {
                 onOpenOrders: _openOrderPage,
                 onOpenAllocation: () => _openBranchAllocationPage(context),
                 onOpenStockCheck: _openBranchStockCheckPage,
+                onOpenNearExpiry: _openBranchNearExpiryPage,
                 onOpenInsuranceAssistant: _openInsuranceAssistantPage,
                 onOpenGuide: _openGuidePage,
               ),
@@ -2934,6 +2955,7 @@ class _OrdersOverlayDrawer extends StatelessWidget {
   final VoidCallback onOpenOrders;
   final VoidCallback onOpenAllocation;
   final VoidCallback onOpenStockCheck;
+  final VoidCallback onOpenNearExpiry;
   final VoidCallback onOpenInsuranceAssistant;
   final VoidCallback onOpenGuide;
 
@@ -2956,6 +2978,7 @@ class _OrdersOverlayDrawer extends StatelessWidget {
     required this.onOpenOrders,
     required this.onOpenAllocation,
     required this.onOpenStockCheck,
+    required this.onOpenNearExpiry,
     required this.onOpenInsuranceAssistant,
     required this.onOpenGuide,
   });
@@ -3067,109 +3090,124 @@ class _OrdersOverlayDrawer extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        children: [
-                          _OrdersDrawerItem(
-                            icon: Icons.shopping_cart_checkout_rounded,
-                            title: 'Orders',
-                            subtitle: 'Daily order workspace',
-                            selected:
-                                !showAllocationPage &&
-                                !showStockCheckPage &&
-                                !showInsuranceAssistantPage &&
-                                !showGuidePage,
-                            color: const Color(0xFF0EA5E9),
-                            onTap: onOpenOrders,
-                          ),
-                          const SizedBox(height: 10),
-                          _OrdersDrawerItem(
-                            icon: Icons.account_tree_rounded,
-                            title: 'Allocation',
-                            subtitle: pendingToSend > 0 || incomingCount > 0
-                                ? overdueAllocationCount > 0
-                                      ? '$totalAllocation pending - $overdueAllocationCount urgent'
-                                      : 'To send $pendingToSend - Incoming $incomingCount'
-                                : 'No pending allocation',
-                            selected: showAllocationPage,
-                            color: overdueAllocationCount > 0
-                                ? const Color(0xFF7F1D1D)
-                                : const Color(0xFFF59E0B),
-                            badge: totalAllocation > 0
-                                ? totalAllocation.toString()
-                                : null,
-                            onTap: onOpenAllocation,
-                          ),
-                          const SizedBox(height: 10),
-                          _OrdersDrawerItem(
-                            icon: overdueStockCheckCount > 0
-                                ? Icons.notification_important_rounded
-                                : Icons.inventory_2_rounded,
-                            title: 'Stock Check',
-                            subtitle: pendingStockCheckCount > 0
-                                ? overdueStockCheckCount > 0
-                                      ? '$pendingStockCheckCount pending - $overdueStockCheckCount urgent'
-                                      : '$pendingStockCheckCount pending check(s)'
-                                : 'No pending stock check',
-                            selected: showStockCheckPage,
-                            color: overdueStockCheckCount > 0
-                                ? const Color(0xFF7F1D1D)
-                                : const Color(0xFF2563EB),
-                            badge: pendingStockCheckCount > 0
-                                ? pendingStockCheckCount.toString()
-                                : null,
-                            onTap: onOpenStockCheck,
-                          ),
-                          if (insuranceAssistantEnabled) ...[
+                    child: _WebDrawerScroll(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          children: [
+                            _OrdersDrawerItem(
+                              icon: Icons.shopping_cart_checkout_rounded,
+                              title: 'Orders',
+                              subtitle: 'Daily order workspace',
+                              selected:
+                                  !showAllocationPage &&
+                                  !showStockCheckPage &&
+                                  !showInsuranceAssistantPage &&
+                                  !showGuidePage,
+                              color: const Color(0xFF0EA5E9),
+                              onTap: onOpenOrders,
+                            ),
                             const SizedBox(height: 10),
                             _OrdersDrawerItem(
-                              key: const ValueKey(
-                                'orders-insurance-assistant-entry',
+                              icon: Icons.account_tree_rounded,
+                              title: 'Allocation',
+                              subtitle: pendingToSend > 0 || incomingCount > 0
+                                  ? overdueAllocationCount > 0
+                                        ? '$totalAllocation pending - $overdueAllocationCount urgent'
+                                        : 'To send $pendingToSend - Incoming $incomingCount'
+                                  : 'No pending allocation',
+                              selected: showAllocationPage,
+                              color: overdueAllocationCount > 0
+                                  ? const Color(0xFF7F1D1D)
+                                  : const Color(0xFFF59E0B),
+                              badge: totalAllocation > 0
+                                  ? totalAllocation.toString()
+                                  : null,
+                              onTap: onOpenAllocation,
+                            ),
+                            const SizedBox(height: 10),
+                            _OrdersDrawerItem(
+                              icon: overdueStockCheckCount > 0
+                                  ? Icons.notification_important_rounded
+                                  : Icons.inventory_2_rounded,
+                              title: 'Stock Check',
+                              subtitle: pendingStockCheckCount > 0
+                                  ? overdueStockCheckCount > 0
+                                        ? '$pendingStockCheckCount pending - $overdueStockCheckCount urgent'
+                                        : '$pendingStockCheckCount pending check(s)'
+                                  : 'No pending stock check',
+                              selected: showStockCheckPage,
+                              color: overdueStockCheckCount > 0
+                                  ? const Color(0xFF7F1D1D)
+                                  : const Color(0xFF2563EB),
+                              badge: pendingStockCheckCount > 0
+                                  ? pendingStockCheckCount.toString()
+                                  : null,
+                              onTap: onOpenStockCheck,
+                            ),
+                            if (kIsWeb) ...[
+                              const SizedBox(height: 10),
+                              _OrdersDrawerItem(
+                                key: const ValueKey('orders-near-expiry-entry'),
+                                icon: Icons.event_available_outlined,
+                                title: 'Near Expiry',
+                                subtitle: 'Count, review & confirm this month',
+                                selected: false,
+                                color: const Color(0xFF087F8C),
+                                badge: 'NEW',
+                                onTap: onOpenNearExpiry,
                               ),
-                              icon: Icons.auto_awesome_rounded,
-                              title: 'Insurance AI',
-                              subtitle: 'Coverage & clinical knowledge',
-                              selected: showInsuranceAssistantPage,
-                              color: const Color(0xFF6D5DFB),
-                              badge: 'AI',
-                              onTap: onOpenInsuranceAssistant,
+                            ],
+                            if (insuranceAssistantEnabled) ...[
+                              const SizedBox(height: 10),
+                              _OrdersDrawerItem(
+                                key: const ValueKey(
+                                  'orders-insurance-assistant-entry',
+                                ),
+                                icon: Icons.auto_awesome_rounded,
+                                title: 'Insurance AI',
+                                subtitle: 'Coverage & clinical knowledge',
+                                selected: showInsuranceAssistantPage,
+                                color: const Color(0xFF6D5DFB),
+                                badge: 'AI',
+                                onTap: onOpenInsuranceAssistant,
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            _OrdersDrawerItem(
+                              icon: Icons.menu_book_rounded,
+                              title: 'Order Guide',
+                              subtitle: 'How orders, edits & submission work',
+                              selected: showGuidePage,
+                              color: const Color(0xFF7C3AED),
+                              badge: 'NEW',
+                              onTap: onOpenGuide,
+                            ),
+                            const Spacer(),
+                            const Divider(height: 28, color: AppColors.border),
+                            _DrawerLogoutButton(),
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: const Text(
+                                'The drawer floats over the order page, so your table keeps its full width.',
+                                style: TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ],
-                          const SizedBox(height: 10),
-                          _OrdersDrawerItem(
-                            icon: Icons.menu_book_rounded,
-                            title: 'Order Guide',
-                            subtitle: 'How orders, edits & submission work',
-                            selected: showGuidePage,
-                            color: const Color(0xFF7C3AED),
-                            badge: 'NEW',
-                            onTap: onOpenGuide,
-                          ),
-                          const Spacer(),
-                          const Divider(height: 28, color: AppColors.border),
-                          _DrawerLogoutButton(),
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            child: const Text(
-                              'The drawer floats over the order page, so your table keeps its full width.',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -3177,6 +3215,24 @@ class _OrdersOverlayDrawer extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WebDrawerScroll extends StatelessWidget {
+  final Widget child;
+  const _WebDrawerScroll({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kIsWeb) return child;
+    return LayoutBuilder(
+      builder: (_, bounds) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: bounds.maxHeight),
+          child: IntrinsicHeight(child: child),
         ),
       ),
     );

@@ -40,7 +40,7 @@ self.onmessage = async event => {
         font: {name: 'Calibri', size: 11, color: {argb: 'FF142C40'}}, border,
         fill: {type: 'pattern', pattern: 'solid', fgColor: {argb: even ? 'FFF3F9FD' : 'FFFFFFFF'}},
         alignment: {horizontal: type === 'number' || type === 'percent' ? 'right' : 'left', vertical: 'middle'},
-        ...(type === 'percent' ? {numFmt: '0.0%'} : type === 'date' ? {numFmt: 'dd/mm/yyyy'} : type === 'number' ? {numFmt: '#,##0.##'} : {})
+        ...(type === 'percent' ? {numFmt: '0.0%'} : type === 'date' ? {numFmt: 'dd/mm/yyyy'} : type === 'number' ? {numFmt: data.sheetName === 'Near Expiry' ? '#,##0.########' : '#,##0.##'} : {})
       })));
       sheet.columns = data.detailHeaders.map((_, i) => ({width: data.detailWidths[i]}));
       const header = sheet.addRow(data.detailHeaders);

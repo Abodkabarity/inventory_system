@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Near Expiry barcode camera</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#102f3d;color:#fff;font:14px system-ui,sans-serif}
+    main{height:100vh;display:flex;flex-direction:column;padding:16px;gap:12px}
+    .preview{position:relative;flex:1;min-height:120px;background:#0b2029;border-radius:16px;overflow:hidden}
+    video{width:100%;height:100%;object-fit:cover}.guide{position:absolute;inset:25% 10%;border:2px solid #71d7cd;border-radius:16px;pointer-events:none}
+    p{margin:0;color:#c4dbe0;line-height:1.5}button{border:1px solid #7399a5;background:#fff;color:#123949;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}
+    button[hidden]{display:none}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="preview"><video id="preview" muted autoplay playsinline></video><div class="guide" aria-hidden="true"></div></div>
+    <p id="status" role="status" aria-live="polite">Allow camera access, then position the product barcode inside the guide.</p>
+    <button id="retry" type="button" hidden>Try camera again</button>
+  </main>
+  <script src="vendor/zxing-browser-0.1.5.min.js"></script>
+  <script src="near_expiry_camera.js"></script>
+</body>
+</html>
