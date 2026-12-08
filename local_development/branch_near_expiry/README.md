@@ -1,14 +1,43 @@
 # Branch Near Expiry
 
-## Web publication approved — 2026-12-08
+## Inventory cancellation of confirmation — backend installed 2026-12-08
 
-The user requested publishing all Near Expiry changes. The isolated current-master
-release includes the web branch workspace and Inventory receiving page, their
-dependencies and installed SQL history. Older local-only notes below describe
-the state when each change was developed. Current entry defaults to the UAE
-month; historical editing remains debug-only and Edit via Excel stays hidden.
-No mobile/APK, unrelated feature or additional server change is included.
-Publication scope and verification: `docs/near_expiry_rollout.md`.
+Inventory can reopen a confirmed branch in the current Dubai calendar month.
+The web UI places **Reopen month** beside confirmed branches in **Branch
+status**; historical months retain their read-only behavior. A white confirmation
+dialog names the branch/month, explains that all quantities remain saved, and
+requires a short reason. The branch must Refresh, finish its work and Confirm
+month again. Its products leave the confirmed Inventory report until then.
+
+Installed `20261208095515_inventory_near_expiry_reopen_month.sql`. It adds an
+Inventory-only action to the existing guarded workspace. Active Inventory and
+branch-access checks precede even receipt replay. The original month advisory
+lock, exact revision and original confirmation timestamp prevent stale reopening.
+Only confirmation fields and duplicate-review acceptance are cleared; revision
+increments. Source projects, unit rows, item versions, deleted rows and removal
+archives remain intact. Actor, reason and before/after state are audited.
+
+Requests use the existing immutable operation receipts. Replaying an old receipt
+cannot unlock a later confirmation. Client intents are stored before sending,
+under a separate account/branch-scoped Inventory namespace; **Check last save**
+recovers the original UUID/payload after uncertain replies. Scanner pending writes
+remain separate. Loading the receiving report never recovers writes automatically.
+The report is invalidated after an explicit cancellation/recovery, and export is
+disabled until an uncertain request is resolved. A later reconfirmation remains
+visible and is never described as open solely because an old receipt exists.
+
+Verification: 48 Flutter tests passed across Inventory reading/layout/reopening
+and branch save recovery; isolated PostgreSQL tests cover authorization, stale
+versions, exact replay, later confirmation, unchanged source rows and audit.
+Original workspace/scanner/project-removal SQL regression suites also passed.
+`inventory_reopen_live_check.py` verifies live guarded loads and rejected actions
+without reopening any real branch. Installation verifies original private guards
+and the public wrapper remain unchanged. Private helper execution stays denied.
+
+The backend is active. The user approved publication of these web controls and
+the STK Ledger import fix on 2026-12-08. This scoped release uses a clean worktree;
+no branch confirmation was actually cancelled during verification and no APK was
+built. See `docs/stock_ledger_and_expiry_reopen_rollout.md` for release scope.
 
 ## Scanner permission repair — installed 2026-12-07
 

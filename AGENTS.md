@@ -1,5 +1,24 @@
 # Project instructions
 
+## STK Ledger and Near Expiry reopening — approved web release 2026-12-08
+
+- User requested publishing both reviewed updates. Use the clean
+  `stock-ledger-expiry-reopen-20261208` worktree; exclude unrelated local work
+  and all mobile/APK changes. Existing deployment configuration stays unchanged.
+- STK Ledger imports protect existing System Qty (including zero) and submitted
+  items; mobile Actual Qty alone does not trigger an overwrite warning. Preserve
+  Actual values, the blue Edit exception and both overwrite confirmations.
+- Near Expiry **Branch status > Reopen month** is active Inventory-only and
+  current UAE month only. Installed migration `20261208095515` preserves source
+  projects/quantities/tombstones and original guards. Retain expected revision
+  and confirmation timestamp, shared month lock, audit reason and immutable
+  operation receipts. An old retry must not unlock a later confirmation.
+- Persist Inventory reopen intents in their separate account/branch namespace;
+  recover only the original request. Report loads never recover writes. Reopened
+  results leave the confirmed report until branch reconfirmation. No real branch
+  was reopened during verification. Details:
+  `docs/stock_ledger_and_expiry_reopen_rollout.md`.
+
 ## Ordinary zone Overview — scoped release (2026-11-24)
 
 - Ordinary zone managers receive Overview only, using the same design with the

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/config/stock_management_load_config.dart';
 import '../../core/utils/store_branch_identity_registry.dart';
 import '../../domain/entities/branch_near_expiry.dart';
@@ -20,10 +21,27 @@ abstract interface class InventoryExpiryReader {
   Future<List<BranchExpiryProduct>> products(Set<String> codes);
 }
 
-class SupabaseInventoryExpiryReader implements InventoryExpiryReader {
+abstract interface class InventoryExpiryMonthActions {
+  Future<List<String>> pendingReopens();
+  Future<void> reopen(
+    InventoryExpiryBranch branch,
+    DateTime month,
+    String reason,
+  );
+  Future<void> recoverReopen(String branch, DateTime month);
+}
+
+class SupabaseInventoryExpiryReader
+    implements InventoryExpiryReader, InventoryExpiryMonthActions {
   SupabaseInventoryExpiryReader(this.client)
     : _user = client.auth.currentUser?.id,
-      _catalog = SupabaseBranchNearExpiryRepository(client);
+      _catalog = SupabaseBranchNearExpiryRepository(client),
+      _reopen = SupabaseBranchNearExpiryRepository(
+        client,
+        pendingPrefix: _reopenPrefix,
+      );
+  static const _reopenPrefix = 'inventory_near_expiry_reopen_v1';
+  final SupabaseBranchNearExpiryRepository _reopen;
   final SupabaseClient client;
   final SupabaseBranchNearExpiryRepository _catalog;
   final String? _user;
@@ -50,6 +68,70 @@ class SupabaseInventoryExpiryReader implements InventoryExpiryReader {
         'An active Inventory account is required to view this page.',
       );
     }
+  }
+
+  @override
+  Future<List<String>> pendingReopens() async {
+    _checkAccount();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    _checkAccount();
+    final prefix = '$_reopenPrefix:$_user:';
+    return (prefs
+        .getKeys()
+        .where((k) => k.startsWith(prefix))
+        .map(
+          (k) =>
+              Uri.decodeComponent(k.substring(prefix.length).split(':').first),
+        )
+        .toSet()
+        .toList()
+      ..sort());
+  }
+
+  @override
+  Future<void> reopen(
+    InventoryExpiryBranch branch,
+    DateTime month,
+    String reason,
+  ) async {
+    await checkInventoryAccess();
+    if (month != nearExpiryUaeMonth()) {
+      throw StateError('Only the current month can be reopened.');
+    }
+    final snapshot = await _reopen.load(branch.name, month: month);
+    if (!snapshot.inventoryReopenReady || !snapshot.saveRecoveryReady) {
+      throw StateError(
+        'Inventory reopening is not activated on the server yet.',
+      );
+    }
+    if (_reopen.hasPendingSave) {
+      throw StateError(SupabaseBranchNearExpiryRepository.pendingSaveMessage);
+    }
+    if (snapshot.revision != branch.revision ||
+        snapshot.confirmedAt != branch.confirmedAt ||
+        !snapshot.confirmed) {
+      throw StateError(
+        'The branch status changed. Refresh before cancelling confirmation.',
+      );
+    }
+    await checkInventoryAccess();
+    _checkAccount();
+    await _reopen.mutate(branch.name, branch.revision, 'inventory_reopen', {
+      'month': month.toIso8601String().substring(0, 10),
+      'expected_confirmed_at': branch.confirmedAt!.toUtc().toIso8601String(),
+      'reason': reason.trim(),
+    });
+    _checkAccount();
+  }
+
+  @override
+  Future<void> recoverReopen(String branch, DateTime month) async {
+    await checkInventoryAccess();
+    await _reopen.load(branch, month: month);
+    _checkAccount();
+    await _reopen.recoverPendingSave(branch);
+    _checkAccount();
   }
 
   @override
@@ -137,6 +219,30 @@ class SupabaseInventoryExpiryReader implements InventoryExpiryReader {
 class InventoryNearExpiryRepository {
   InventoryNearExpiryRepository(this.reader);
   final InventoryExpiryReader reader;
+  bool get canReopen => reader is InventoryExpiryMonthActions;
+  Future<List<String>> pendingReopens() => reader is InventoryExpiryMonthActions
+      ? (reader as InventoryExpiryMonthActions).pendingReopens()
+      : Future.value(const []);
+  Future<void> reopen(
+    InventoryExpiryBranch branch,
+    DateTime month,
+    String reason,
+  ) async {
+    await reader.checkInventoryAccess();
+    if (reader is! InventoryExpiryMonthActions) {
+      throw StateError('Reopening is unavailable.');
+    }
+    await (reader as InventoryExpiryMonthActions).reopen(branch, month, reason);
+  }
+
+  Future<void> recoverReopen(String branch, DateTime month) async {
+    await reader.checkInventoryAccess();
+    if (reader is! InventoryExpiryMonthActions) {
+      throw StateError('Reopening is unavailable.');
+    }
+    await (reader as InventoryExpiryMonthActions).recoverReopen(branch, month);
+  }
+
   Future<void> _tail = Future.value();
 
   Future<InventoryExpiryReport> load(
@@ -226,6 +332,7 @@ class InventoryNearExpiryRepository {
                 projectCount: projects.length,
                 entryCount: total,
                 confirmedAt: time,
+                revision: (first['revision'] as num).toInt(),
               ),
             );
           }

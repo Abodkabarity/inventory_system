@@ -10,14 +10,23 @@ Future<String?> showInventoryExpiryBranches(
   BuildContext context,
   InventoryExpiryReport report, {
   bool unfinishedOnly = false,
+  Future<void> Function(InventoryExpiryBranch)? onReopen,
 }) => showDialog<String>(
   context: context,
-  builder: (_) =>
-      _BranchesDialog(report: report, unfinishedOnly: unfinishedOnly),
+  builder: (_) => _BranchesDialog(
+    report: report,
+    unfinishedOnly: unfinishedOnly,
+    onReopen: onReopen,
+  ),
 );
 
 class _BranchesDialog extends StatefulWidget {
-  const _BranchesDialog({required this.report, required this.unfinishedOnly});
+  const _BranchesDialog({
+    required this.report,
+    required this.unfinishedOnly,
+    this.onReopen,
+  });
+  final Future<void> Function(InventoryExpiryBranch)? onReopen;
   final InventoryExpiryReport report;
   final bool unfinishedOnly;
   @override
@@ -222,23 +231,64 @@ class _BranchesDialogState extends State<_BranchesDialog> {
                                 color: InventoryExpiryStyle.muted,
                               ),
                             ),
-                            trailing: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: .09),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                branch.status.label,
-                                style: TextStyle(
-                                  color: color,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 11,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (confirmed && widget.onReopen != null)
+                                  if (MediaQuery.sizeOf(context).width < 600)
+                                    IconButton(
+                                      key: ValueKey(
+                                        'inventory-expiry-reopen-${branch.name}',
+                                      ),
+                                      tooltip: 'Reopen month',
+                                      onPressed: () async {
+                                        Navigator.pop(context);
+                                        await widget.onReopen!(branch);
+                                      },
+                                      icon: const Icon(
+                                        Icons.lock_open_outlined,
+                                        color: Colors.black,
+                                        size: 20,
+                                      ),
+                                    )
+                                  else
+                                    TextButton.icon(
+                                      key: ValueKey(
+                                        'inventory-expiry-reopen-${branch.name}',
+                                      ),
+                                      onPressed: () async {
+                                        Navigator.pop(context);
+                                        await widget.onReopen!(branch);
+                                      },
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.black,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.lock_open_outlined,
+                                        size: 17,
+                                      ),
+                                      label: const Text('Reopen month'),
+                                    ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: .09),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    branch.status.label,
+                                    style: TextStyle(
+                                      color: color,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           );
                         },

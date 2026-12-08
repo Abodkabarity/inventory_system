@@ -21,10 +21,12 @@ class InventoryExpiryBranch {
     required this.projectCount,
     required this.entryCount,
     this.confirmedAt,
+    this.revision = 0,
   });
   final String name;
   final bool active;
   final int projectCount, entryCount;
+  final int revision;
   final DateTime? confirmedAt;
   NearExpiryBranchStatus get status => confirmedAt != null
       ? NearExpiryBranchStatus.confirmed

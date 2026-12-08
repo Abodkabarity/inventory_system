@@ -33,7 +33,9 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
   late DateTime _month;
   InventoryExpiryReport? _report;
   InventoryExpiryProgress? _progress;
-  bool _loading = true, _exporting = false;
+  bool _loading = true, _exporting = false, _reopening = false;
+  List<String> _pendingReopens = const [];
+  String? _reopenNotice;
   String? _error, _exportError, _branch;
   String _query = '';
   int _epoch = 0;
@@ -74,9 +76,11 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
           if (mounted && epoch == _epoch) setState(() => _progress = p);
         },
       );
+      final pendingReopens = await _repository.pendingReopens();
       if (!mounted || epoch != _epoch) return;
       setState(() {
         _report = report;
+        _pendingReopens = pendingReopens;
         if (!report.branches.any(
           (b) => b.name == _branch && b.confirmedAt != null,
         )) {
@@ -97,6 +101,7 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
   }
 
   Future<void> _chooseMonth() async {
+    if (_reopening) return;
     final current = nearExpiryUaeMonth(widget.now);
     final selected = await showDialog<DateTime>(
       context: context,
@@ -136,17 +141,142 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
 
   Future<void> _branches({bool unfinishedOnly = false}) async {
     final report = _report;
-    if (report == null || _loading || _error != null) return;
+    if (report == null || _loading || _reopening || _error != null) return;
     final branch = await showInventoryExpiryBranches(
       context,
       report,
       unfinishedOnly: unfinishedOnly,
+      onReopen:
+          _repository.canReopen && _month == nearExpiryUaeMonth(widget.now)
+          ? _requestReopen
+          : null,
     );
     if (!mounted || branch == null) return;
     setState(() {
       _branch = branch;
       _query = '';
       _search.clear();
+    });
+  }
+
+  Future<void> _requestReopen(InventoryExpiryBranch branch) async {
+    if (_reopening || _exporting || branch.confirmedAt == null) return;
+    final reason = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Cancel branch confirmation?'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${StoreBranchIdentityRegistry.displayName(branch.name)} · ${DateFormat('MMMM yyyy').format(_month)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'All products and quantities stay saved. The branch can continue its Near Check. Its results return to the confirmed report only after Confirm month is pressed again.',
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const ValueKey('inventory-expiry-reopen-reason'),
+                    controller: reason,
+                    maxLength: 500,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason',
+                      hintText:
+                          'For example: the branch needs to finish checking.',
+                    ),
+                    validator: (v) => (v ?? '').trim().length < 3
+                        ? 'Please enter a short reason.'
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            style: TextButton.styleFrom(foregroundColor: Colors.black),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('inventory-expiry-confirm-reopen'),
+            style: FilledButton.styleFrom(
+              backgroundColor: InventoryExpiryStyle.ink,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              if (form.currentState?.validate() == true) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            icon: const Icon(Icons.lock_open_outlined),
+            label: const Text('Reopen month'),
+          ),
+        ],
+      ),
+    );
+    final note = reason.text.trim();
+    // Wait until the closing route has released the text field before disposal.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    reason.dispose();
+    if (!mounted || accepted != true) return;
+    await _applyReopen(
+      branch.name,
+      () => _repository.reopen(branch, _month, note),
+    );
+  }
+
+  Future<void> _applyReopen(String branch, Future<void> Function() save) async {
+    if (_reopening || _loading || _exporting) return;
+    setState(() {
+      _reopening = true;
+      _report = null;
+      _reopenNotice = null;
+      _branch = null;
+    });
+    String message;
+    var saved = false;
+    try {
+      await save();
+      saved = true;
+      message = 'The request was saved. Checking the latest branch status…';
+    } catch (error) {
+      message = error is StateError
+          ? error.message.toString()
+          : error is PostgrestException &&
+                (error.code == 'PT409' ||
+                    error.code == '42501' ||
+                    error.code == 'P0001')
+          ? error.message
+          : 'The cancellation could not be verified. Use Check last save if shown, then refresh.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _reopening = false;
+      _reopenNotice = message;
+    });
+    await _load(); // Never leave reopened products in a stale confirmed export.
+    if (!mounted || !saved || _error != null) return;
+    final latest = _report?.branches.where((b) => b.name == branch).firstOrNull;
+    setState(() {
+      _reopenNotice = latest?.confirmedAt != null
+          ? 'The request was checked. ${StoreBranchIdentityRegistry.displayName(branch)} has confirmed again; its latest confirmation stays locked.'
+          : '${StoreBranchIdentityRegistry.displayName(branch)} is not confirmed. Ask the branch to refresh, finish its Near Check and confirm again.';
     });
   }
 
@@ -164,7 +294,14 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
 
   Future<void> _export() async {
     final report = _report;
-    if (report == null || _loading || _error != null || _exporting) return;
+    if (report == null ||
+        _loading ||
+        _error != null ||
+        _exporting ||
+        _reopening ||
+        _pendingReopens.isNotEmpty) {
+      return;
+    }
     final epoch = _epoch;
     final rows = List<InventoryExpiryRow>.of(
       _grid.currentState?.visibleRows ?? _filteredRows(report),
@@ -219,6 +356,36 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _toolbar(rows, narrow),
             ),
+            if (_reopening ||
+                _reopenNotice != null ||
+                _pendingReopens.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_reopening) const LinearProgressIndicator(),
+                    if (_reopenNotice != null) Text(_reopenNotice!),
+                    for (final name in _pendingReopens)
+                      TextButton.icon(
+                        key: ValueKey('inventory-expiry-recover-$name'),
+                        onPressed: _reopening || _loading
+                            ? null
+                            : () => _applyReopen(
+                                name,
+                                () => _repository.recoverReopen(name, _month),
+                              ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.black,
+                        ),
+                        icon: const Icon(Icons.sync),
+                        label: Text(
+                          'Check last save · ${StoreBranchIdentityRegistry.displayName(name)}',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             if (_exportError != null)
               Padding(
                 padding: const EdgeInsets.all(12),
@@ -321,7 +488,7 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
           InventoryExpiryStyle.button(
             DateFormat('MMMM yyyy').format(_month),
             Icons.calendar_month_outlined,
-            _exporting ? null : _chooseMonth,
+            _exporting || _reopening ? null : _chooseMonth,
             key: const ValueKey('inventory-expiry-month'),
           ),
         ],
@@ -399,7 +566,7 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
   }
 
   Widget _toolbar(List<InventoryExpiryRow> rows, bool narrow) {
-    final ready = !_loading && _error == null && _report != null;
+    final ready = !_loading && !_reopening && _error == null && _report != null;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -430,7 +597,7 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
                 InventoryExpiryStyle.button(
                   'Refresh',
                   Icons.refresh,
-                  _loading || _exporting ? null : _load,
+                  _loading || _exporting || _reopening ? null : _load,
                   key: const ValueKey('inventory-expiry-refresh'),
                 ),
                 Tooltip(
@@ -439,7 +606,9 @@ class _InventoryNearExpiryPageState extends State<InventoryNearExpiryPage> {
                   child: InventoryExpiryStyle.button(
                     _exporting ? 'Exporting…' : 'Export Excel',
                     Icons.file_download_outlined,
-                    ready && !_exporting ? _export : null,
+                    ready && !_exporting && _pendingReopens.isEmpty
+                        ? _export
+                        : null,
                     primary: true,
                     key: const ValueKey('inventory-expiry-export'),
                   ),

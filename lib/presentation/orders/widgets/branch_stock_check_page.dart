@@ -480,15 +480,12 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
     return system > 0 || actual > 0;
   }
 
-  bool _hasAnyDraftValue(StockCheckTask row) {
+  bool _hasExistingSystemQty(StockCheckTask row) {
     final systemText = _systemControllers[row.id]?.text.trim() ?? '';
-    final actualText = _actualControllers[row.id]?.text.trim() ?? '';
-    return systemText.isNotEmpty ||
-        actualText.isNotEmpty ||
-        (_itemStatusValues[row.id] ?? '').trim().isNotEmpty ||
-        (_itemStatusBreakdowns[row.id]?.isNotEmpty ?? false) ||
-        row.systemQty != null ||
-        row.actualQty != null;
+    // Actual Qty may already be saved by the mobile scanner. Importing the
+    // separate System Qty column must not treat that physical count as an
+    // existing ledger value. Keep stored zero and unsaved System drafts safe.
+    return systemText.isNotEmpty || row.systemQty != null;
   }
 
   Map<String, num> _cleanItemStatusBreakdown(StockCheckTask row) {
@@ -578,7 +575,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
       final byName = {for (final row in rows) _norm(row.itemName): row};
       final protectedExistingRows = rows.where((row) {
         if (editableSubmittedIds.contains(row.id)) return false;
-        return row.isSubmitted || _hasAnyDraftValue(row);
+        return row.isSubmitted || _hasExistingSystemQty(row);
       }).toList();
       var overwriteExisting = false;
       if (protectedExistingRows.isNotEmpty) {
@@ -634,7 +631,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
             notFound++;
           } else {
             final protectedExisting =
-                (match.isSubmitted || _hasAnyDraftValue(match)) &&
+                (match.isSubmitted || _hasExistingSystemQty(match)) &&
                 !editableSubmittedIds.contains(match.id) &&
                 !overwriteExisting;
             if (protectedExisting) {
@@ -674,7 +671,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
         final row = rows[i];
         if (matchedIds.contains(row.id)) continue;
         final protectedExisting =
-            (row.isSubmitted || _hasAnyDraftValue(row)) &&
+            (row.isSubmitted || _hasExistingSystemQty(row)) &&
             !editableSubmittedIds.contains(row.id) &&
             !overwriteExisting;
         if (protectedExisting) continue;
@@ -777,7 +774,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
             const SizedBox(width: 12),
             const Expanded(
               child: Text(
-                'Existing values already found',
+                'System Qty already entered',
                 style: TextStyle(fontWeight: FontWeight.w900),
               ),
             ),
@@ -786,11 +783,11 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
         content: SizedBox(
           width: 520,
           child: Text(
-            'This stock check has $existingCount item(s) with saved or submitted quantities. These may include values entered by the branch earlier, even if Submit was not pressed yet.\n\n'
-            'Choose what the import should do:\n\n'
-            '- Pending only: update only empty items. Items that already have values will stay exactly as they are.\n'
-            '- Overwrite existing: allow the new STK Ledger import to replace old System Qty values for items that already have values.\n\n'
-            'Items currently opened with the blue Edit button are allowed to update normally.',
+            '$existingCount item(s) already have System Qty or have been submitted.\n\n'
+            'Choose how to import System Qty:\n\n'
+            '- Fill empty only: fill empty System Qty cells. Existing System Qty, including 0, stays unchanged. Submitted items stay protected.\n'
+            '- Overwrite existing: replace existing System Qty with the new STK Ledger values.\n\n'
+            'Actual Qty entered in the app stays unchanged. Items opened with the blue Edit button can update normally.',
             style: const TextStyle(
               color: Color(0xFF334155),
               height: 1.45,
@@ -803,7 +800,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
             onPressed: () => Navigator.pop(context, null),
             child: const Text(
               'Cancel import',
-              style: TextStyle(color: AppColors.secondaryColor),
+              style: TextStyle(color: Colors.black),
             ),
           ),
           OutlinedButton(
@@ -812,7 +809,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
               backgroundColor: AppColors.primaryColor,
             ),
             child: const Text(
-              'Pending only',
+              'Fill empty only',
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -822,6 +819,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Overwrite existing'),
@@ -849,7 +847,8 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
           width: 500,
           child: Text(
             'Are you completely sure?\n\n'
-            'If you continue, the import can change System Qty for $existingCount item(s) that already have saved or submitted values. This means values entered before may be replaced by the new STK Ledger values. Items missing from the file may become 0.\n\n'
+            'The import will replace System Qty for $existingCount item(s) that already have System Qty or have been submitted. Items missing from the file may get System Qty 0.\n\n'
+            'Actual Qty entered in the app stays unchanged.\n\n'
             'Press Confirm only if this is intentional.',
             style: const TextStyle(
               color: Color(0xFF334155),
@@ -861,11 +860,13 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
+            style: TextButton.styleFrom(foregroundColor: Colors.black),
             child: const Text('No, keep old values'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Confirm overwrite'),

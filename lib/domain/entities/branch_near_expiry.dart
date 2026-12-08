@@ -101,6 +101,7 @@ class BranchExpirySnapshot {
   final bool excelImportReady;
   final bool saveRecoveryReady;
   final bool projectDeleteReady;
+  final bool inventoryReopenReady;
   final BranchExpiryProjectUndo? projectUndo;
   final String? sourceToken;
   final DateTime month;
@@ -115,6 +116,7 @@ class BranchExpirySnapshot {
       excelImportReady = data['excel_import_ready'] == true,
       saveRecoveryReady = data['save_recovery_ready'] == true,
       projectDeleteReady = data['project_delete_ready'] == true,
+      inventoryReopenReady = data['inventory_reopen_ready'] == true,
       projectUndo = data['project_undo'] is Map
           ? BranchExpiryProjectUndo(
               Map<String, dynamic>.from(data['project_undo'] as Map),

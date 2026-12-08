@@ -22,7 +22,11 @@ abstract interface class BranchNearExpiryRepository {
 
 class SupabaseBranchNearExpiryRepository implements BranchNearExpiryRepository {
   final SupabaseClient client;
-  SupabaseBranchNearExpiryRepository(this.client);
+  SupabaseBranchNearExpiryRepository(
+    this.client, {
+    String pendingPrefix = 'near_expiry_pending_v1',
+  }) : _pendingPrefix = pendingPrefix;
+  final String _pendingPrefix;
   static const batchSize = StockManagementLoadConfig.batchSize;
   List<BranchExpiryProduct>? _catalog;
   String? _catalogToken;
@@ -41,7 +45,7 @@ class SupabaseBranchNearExpiryRepository implements BranchNearExpiryRepository {
   bool hasPendingSave = false;
   int recoveredSaveEpoch = 0;
   String _pendingKey(String branch, String user) =>
-      'near_expiry_pending_v1:$user:${Uri.encodeComponent(branch)}';
+      '$_pendingPrefix:$user:${Uri.encodeComponent(branch)}';
   List<String> _pendingKeys(SharedPreferences prefs, String scope) =>
       prefs
           .getKeys()
