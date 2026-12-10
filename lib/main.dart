@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/supabase_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_colors.dart';
+import 'core/theme/app_button_colors.dart';
 import 'core/utils/store_branch_identity_registry.dart';
 import 'data/datasources/remote/supabase_auth_remote_ds.dart';
 import 'data/datasources/remote/supabase_branch_remote_ds.dart';
@@ -109,16 +110,37 @@ class MyApp extends StatelessWidget {
             },
             theme: ThemeData(
               useMaterial3: true,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.primaryColor,
-              ).copyWith(
-                primary: AppColors.primaryColor,
-                secondary: AppColors.primaryColor,
-                tertiary: AppColors.primaryColor,
-                onPrimary: AppColors.secondaryColor,
-                onSecondary: AppColors.secondaryColor,
-                onTertiary: AppColors.secondaryColor,
+              dialogTheme: const DialogThemeData(
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
               ),
+              datePickerTheme: const DatePickerThemeData(
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+              ),
+              timePickerTheme: const TimePickerThemeData(
+                backgroundColor: Colors.white,
+              ),
+              textButtonTheme: const TextButtonThemeData(
+                style: AppButtonColors.plain,
+              ),
+              outlinedButtonTheme: const OutlinedButtonThemeData(
+                style: AppButtonColors.plain,
+              ),
+              elevatedButtonTheme: const ElevatedButtonThemeData(
+                style: AppButtonColors.plain,
+              ),
+              colorScheme:
+                  ColorScheme.fromSeed(
+                    seedColor: AppColors.primaryColor,
+                  ).copyWith(
+                    primary: AppColors.primaryColor,
+                    secondary: AppColors.primaryColor,
+                    tertiary: AppColors.primaryColor,
+                    onPrimary: Colors.white,
+                    onSecondary: Colors.white,
+                    onTertiary: Colors.white,
+                  ),
 
               textSelectionTheme: const TextSelectionThemeData(
                 selectionColor: AppColors.primaryColor,

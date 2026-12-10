@@ -2,13 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/app_theme.dart';
-import '../../core/scan_utils.dart';
+import '../../core/store_branch_identity_registry.dart';
+import '../../domain/batch_pick.dart';
 import '../../domain/entities.dart';
+import '../../domain/offline_picking.dart';
+import '../../domain/scanner_result.dart';
 import '../bloc/mobile_order_bloc.dart';
+import '../widgets/batch_pick_dialog.dart';
+import '../widgets/picking_highlights.dart';
+import '../widgets/picking_outcome_style.dart';
+import '../widgets/picking_snack_bar.dart';
 import 'scanner_page.dart';
 
 class PickListPage extends StatefulWidget {
-  const PickListPage({super.key});
+  final Widget Function(MobileOrderItem item)? scannerBuilder;
+  const PickListPage({super.key, this.scannerBuilder});
 
   @override
   State<PickListPage> createState() => _PickListPageState();
@@ -16,6 +24,144 @@ class PickListPage extends StatefulWidget {
 
 class _PickListPageState extends State<PickListPage> {
   final query = TextEditingController();
+  bool scanning = false;
+  bool working = false;
+
+  bool _currentWorkspace(MobileOrderState workspace) {
+    if (!mounted) return false;
+    final current = context.read<MobileOrderBloc>().state;
+    return current.status == MobileOrderStatus.picking &&
+        !current.leaseLost &&
+        current.categoryLease?.id == workspace.categoryLease?.id &&
+        current.selectedCategory == workspace.selectedCategory &&
+        current.selectedBranch == workspace.selectedBranch &&
+        current.date == workspace.date &&
+        current.pickerName == workspace.pickerName;
+  }
+
+  Future<void> _openItem(
+    MobileOrderItem item,
+    MobileOrderState workspace,
+  ) async {
+    if (scanning ||
+        working ||
+        workspace.busyMessage.isNotEmpty ||
+        workspace.leaseLost) {
+      return;
+    }
+    final bloc = context.read<MobileOrderBloc>();
+    scanning = true;
+    try {
+      final scanned = await Navigator.of(context).push<ScannerResult>(
+        MaterialPageRoute(
+          builder: (_) =>
+              widget.scannerBuilder?.call(item) ?? ScannerPage(item: item),
+        ),
+      );
+      if (scanned == null || !_currentWorkspace(workspace)) {
+        return;
+      }
+      setState(() => working = true);
+      BatchWorkspace response;
+      if (scanned.kind == ScannerResultKind.matched) {
+        response = await bloc.repository.batchAction(
+          action: 'scan_reserve',
+          branch: workspace.selectedBranch,
+          date: workspace.date,
+          category: workspace.selectedCategory!,
+          pickerName: workspace.pickerName,
+          itemCode: item.itemCode,
+          barcode: scanned.barcode,
+          revision: workspace.batchPicks[item.itemCode]?.revision ?? 0,
+        );
+        if (!mounted || !_currentWorkspace(workspace)) return;
+        bloc.add(BatchWorkspaceChanged(workspace, response));
+        setState(() => working = false);
+        final confirmed = await showDialog<BatchWorkspace>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => BatchPickDialog(
+            item: item,
+            maxOfflineQty: bloc.repository is OfflinePicking
+                ? (bloc.repository as OfflinePicking).offlineLimit(
+                    item.itemCode,
+                  )
+                : null,
+            batchBudget: bloc.repository is OfflinePicking
+                ? (bloc.repository as OfflinePicking).offlineBatchPlan(
+                    item.itemCode,
+                  )
+                : null,
+            workspace: workspace,
+            repository: bloc.repository,
+            reservation: response,
+            scannedBarcode: scanned.barcode,
+            isWorkspaceCurrent: () => _currentWorkspace(workspace),
+          ),
+        );
+        if (confirmed != null && mounted && _currentWorkspace(workspace)) {
+          bloc.add(BatchWorkspaceChanged(workspace, confirmed));
+          final saved = confirmed.line;
+          final before = response.line;
+          final changed =
+              saved != null &&
+              saved.status == 'confirmed' &&
+              (saved.revision != before?.revision ||
+                  saved.qty != before?.qty ||
+                  saved.notFound != before?.notFound ||
+                  saved.barcodeUnreadable != before?.barcodeUnreadable);
+          if (changed) {
+            showPickingSnackBar(
+              ScaffoldMessenger.of(context),
+              saved.notFound
+                  ? 'Saved: Not found (Qty 0). Upload to sync.'
+                  : 'Qty saved: ${saved.qty}. Upload to sync.',
+              success: true,
+            );
+          } else if (saved != null &&
+              (saved.status != 'reconciled' || saved.qty == 0) &&
+              saved.confirmed) {
+            showPickingSnackBar(
+              ScaffoldMessenger.of(context),
+              'Qty unchanged: ${saved.qty}.',
+              success: true,
+            );
+          }
+        }
+      } else {
+        if (!mounted || !_currentWorkspace(workspace)) return;
+        final previous = workspace.batchPicks[item.itemCode];
+        response = await bloc.repository.batchAction(
+          action: scanned.kind == ScannerResultKind.notFound
+              ? 'not_found'
+              : 'barcode_unreadable',
+          branch: workspace.selectedBranch,
+          date: workspace.date,
+          category: workspace.selectedCategory!,
+          pickerName: workspace.pickerName,
+          itemCode: item.itemCode,
+          revision: previous?.revision ?? 0,
+        );
+        if (mounted) bloc.add(BatchWorkspaceChanged(workspace, response));
+      }
+    } catch (e) {
+      if (mounted && _currentWorkspace(workspace)) {
+        final message = e
+            .toString()
+            .replaceFirst(RegExp(r'^Exception:\s*'), '')
+            .replaceFirst(RegExp(r'^PostgrestException\(message:\s*'), '')
+            .split(', code:')
+            .first;
+        showPickingSnackBar(ScaffoldMessenger.of(context), message);
+        bloc.add(
+          BatchPicksRequested(),
+        ); // Read recovery only; never blindly repeat a write.
+      }
+    } finally {
+      scanning = false;
+      if (mounted) setState(() => working = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -33,6 +179,14 @@ class _PickListPageState extends State<PickListPage> {
           },
           icon: const Icon(Icons.arrow_back),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh server picks',
+            onPressed: () =>
+                context.read<MobileOrderBloc>().add(BatchPicksRequested()),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
         title: BlocBuilder<MobileOrderBloc, MobileOrderState>(
           builder: (context, state) {
             return Text('${state.selectedCategory?.label ?? ''} Picking');
@@ -51,57 +205,107 @@ class _PickListPageState extends State<PickListPage> {
                       item.barcode.toLowerCase().contains(q);
                 }).toList();
 
-          return Column(
+          return Stack(
             children: [
-              _TopProgress(state: state),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-                child: TextField(
-                  controller: query,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    hintText: 'Search item, code, or barcode...',
-                    prefixIcon: Icon(Icons.search),
+              Column(
+                children: [
+                  _TopProgress(state: state),
+                  if (context.read<MobileOrderBloc>().repository
+                          is OfflinePicking &&
+                      (context.read<MobileOrderBloc>().repository
+                              as OfflinePicking)
+                          .offlineReady)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        'Downloaded  |  Scan an d save on device  |  Internet required for upload',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xff526079),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                    child: TextField(
+                      controller: query,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        hintText: 'Search item, code, or barcode...',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
+                      itemCount: rows.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final item = rows[index];
+                        return _PickItemCard(
+                          item: item,
+                          key: ValueKey('pick_${item.itemCode}'),
+                          batchPick: state.batchPicks[item.itemCode],
+                          onTap: () => _openItem(item, state),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (working)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.white70,
+                    child: const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 12),
+                          Text(
+                            'Securing batch Qty...',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final item = rows[index];
-                    final picked = state.picked[item.itemCode];
-                    return _PickItemCard(
-                      item: item,
-                      picked: picked,
-                      index: index + 1,
-                      onTap: () => _scanOrEditItem(context, item, picked),
-                    );
-                  },
-                ),
-              ),
             ],
           );
         },
       ),
       bottomNavigationBar: BlocBuilder<MobileOrderBloc, MobileOrderState>(
         builder: (context, state) {
-          final busy = state.busyMessage.isNotEmpty;
+          final sending = state.busyMessage.isNotEmpty;
+          final busy = sending || working || scanning;
           final pickedCount = state.visibleItems
-              .where((e) => state.picked.containsKey(e.itemCode))
+              .where((e) => state.batchPicks[e.itemCode]?.confirmed == true)
               .length;
+          final pendingUpload = state.visibleItems.any(
+            (item) => state.batchPicks[item.itemCode]?.status == 'confirmed',
+          );
+          final pendingCount = state.visibleItems
+              .where((i) => state.batchPicks[i.itemCode]?.status == 'confirmed')
+              .length;
+          final updating = state.batchPicks.values.any(
+            (l) => l.pendingUpdate && !l.uploaded,
+          );
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
               child: ElevatedButton.icon(
-                onPressed: pickedCount > 0 && !busy
+                onPressed: pendingUpload && !busy
                     ? () => context.read<MobileOrderBloc>().add(
                         CategorySubmitted(),
                       )
                     : null,
-                icon: busy
+                icon: sending
                     ? const SizedBox(
                         width: 18,
                         height: 18,
@@ -112,154 +316,21 @@ class _PickListPageState extends State<PickListPage> {
                       )
                     : Icon(Icons.cloud_upload_outlined),
                 label: Text(
-                  busy
+                  sending
                       ? 'Submitting...'
+                      : pickedCount > 0 && !pendingUpload
+                      ? 'Uploaded'
                       : pickedCount > 0
-                      ? 'Upload scanned items ($pickedCount)'
-                      : 'Scan at least one item',
+                      ? updating
+                            ? 'Upload updates ($pendingCount)'
+                            : 'Upload completed items ($pendingCount)'
+                      : 'Complete at least one item',
                 ),
               ),
             ),
           );
         },
       ),
-    );
-  }
-
-  Future<void> _scanOrEditItem(
-    BuildContext context,
-    MobileOrderItem item,
-    PickedItem? picked,
-  ) async {
-    if (picked != null) {
-      final edit = await showDialog<bool>(
-        context: context,
-        builder: (context) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: const Text('Edit scanned item?'),
-            content: Text(
-              '${item.itemName}\nCurrent picked qty: ${picked.pickedQty}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.pop(context, true),
-                icon: const Icon(Icons.edit),
-                label: const Text('Edit quantity'),
-              ),
-            ],
-          );
-        },
-      );
-      if (!context.mounted || edit != true) return;
-      final qty = await _askQuantity(
-        context,
-        item,
-        initialQty: picked.pickedQty,
-      );
-      if (!context.mounted || qty == null) return;
-      context.read<MobileOrderBloc>().add(
-        PickConfirmed(
-          item: item,
-          qty: qty,
-          scannedBarcode: picked.scannedBarcode,
-        ),
-      );
-      return;
-    }
-
-    final scanned = await Navigator.of(
-      context,
-    ).push<String>(MaterialPageRoute(builder: (_) => ScannerPage(item: item)));
-    if (!context.mounted || scanned == null || scanned.trim().isEmpty) return;
-
-    if (!scanMatches(
-      scanned: scanned,
-      itemCode: item.itemCode,
-      barcode: item.barcode,
-      validBarcodes: item.validBarcodes,
-    )) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Different product scanned. Expected ${item.itemCode} / ${item.barcode.isEmpty ? 'valid barcode' : item.barcode}',
-          ),
-          backgroundColor: Colors.red.shade600,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final qty = await _askQuantity(context, item);
-    if (!context.mounted || qty == null) return;
-
-    context.read<MobileOrderBloc>().add(
-      PickConfirmed(item: item, qty: qty, scannedBarcode: scanned),
-    );
-  }
-
-  Future<num?> _askQuantity(
-    BuildContext context,
-    MobileOrderItem item, {
-    num? initialQty,
-  }) async {
-    final controller = TextEditingController(
-      text: (initialQty ?? item.expectedQty).toString(),
-    );
-    return showDialog<num>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          title: const Text('Confirm quantity'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.itemName,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 12),
-              Text('Expected qty: ${item.expectedQty}'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Picked quantity',
-                  prefixIcon: Icon(Icons.numbers),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final value = num.tryParse(controller.text.trim());
-                Navigator.pop(context, value);
-              },
-              child: const Text('Confirm'),
-            ),
-          ],
-        );
-      },
     );
   }
 }
@@ -273,7 +344,7 @@ class _TopProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = state.visibleItems.length;
     final done = state.visibleItems
-        .where((e) => state.picked.containsKey(e.itemCode))
+        .where((e) => state.batchPicks[e.itemCode]?.confirmed == true)
         .length;
     final progress = total == 0 ? 0.0 : done / total;
 
@@ -309,7 +380,7 @@ class _TopProgress extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${state.selectedBranch} - ${state.selectedCategory?.label}',
+                  '${StoreBranchIdentityRegistry.displayName(state.selectedBranch)} - ${state.selectedCategory?.label}',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -326,7 +397,7 @@ class _TopProgress extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$done of $total confirmed',
+                  '$done of $total completed · ${total - done} left',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
@@ -343,93 +414,134 @@ class _TopProgress extends StatelessWidget {
 
 class _PickItemCard extends StatelessWidget {
   final MobileOrderItem item;
-  final PickedItem? picked;
-  final int index;
+  final BatchPick? batchPick;
   final VoidCallback onTap;
 
   const _PickItemCard({
+    super.key,
     required this.item,
-    required this.picked,
-    required this.index,
+    required this.batchPick,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final confirmed = picked != null;
+    final outcome = batchPick?.outcome ?? PickOutcome.pending;
+    final completed = outcome != PickOutcome.pending;
+    final style = PickingOutcomeStyle.forOutcome(outcome);
+    final supplier = item.supplier.length > 18
+        ? item.supplier.substring(0, 18)
+        : item.supplier;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(22),
       child: Ink(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: confirmed ? const Color(0xffe8f8ef) : Colors.white,
+          color: style.background,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: confirmed ? AppTheme.mint : const Color(0xffd6e4f2),
-            width: confirmed ? 2 : 1,
-          ),
+          border: Border.all(color: style.border, width: completed ? 2 : 1),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: confirmed
-                    ? AppTheme.mint
-                    : AppTheme.blue.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Center(
-                child: confirmed
-                    ? const Icon(Icons.check, color: Colors.white)
-                    : Text(
-                        '$index',
-                        style: const TextStyle(fontWeight: FontWeight.w900),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Tooltip(
+                        message: item.itemName,
+                        child: Text(
+                          item.itemName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 19,
+                            height: 1.15,
+                            color: AppTheme.navy,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                       ),
-              ),
+                      if (item.pickCategory == PickCategory.medicine &&
+                          supplier.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Tooltip(
+                          message: item.supplier,
+                          child: Text(
+                            'Supplier: $supplier',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.blueGrey.shade700,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                PickingQtyHighlight(qty: item.expectedQty, compact: true),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (batchPick != null && batchPick!.active) ...[
+              const SizedBox(height: 7),
+              Row(
                 children: [
-                  Text(
-                    item.itemName,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      color: AppTheme.navy,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  Icon(
+                    completed ? style.icon : Icons.inventory_2_outlined,
+                    color: style.foreground,
+                    size: 17,
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(width: 5),
                   Text(
-                    '${item.itemCode} - ${item.barcode.isEmpty ? 'No barcode' : item.barcode}',
+                    completed
+                        ? '${style.label} · ${batchPick!.qty} / ${item.expectedQty}'
+                        : 'Reserved · Qty ${batchPick!.qty}',
                     style: TextStyle(
-                      color: Colors.blueGrey.shade700,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: style.foreground,
                     ),
                   ),
+                  if (completed && batchPick!.preparedBy.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Prepared by ${batchPick!.preparedBy}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: style.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              children: [
-                const Text(
-                  'QTY',
-                  style: TextStyle(fontSize: 11, color: Colors.blueGrey),
+            ],
+            const SizedBox(height: 5),
+            Tooltip(
+              message:
+                  '${item.itemCode} · ${item.barcode.isEmpty ? 'No barcode' : item.barcode}',
+              child: Text(
+                '${item.itemCode} · ${item.barcode.isEmpty ? 'No barcode' : item.barcode}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.blueGrey.shade600,
+                  fontWeight: FontWeight.w500,
                 ),
-                Text(
-                  '${item.expectedQty}',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.navy,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),

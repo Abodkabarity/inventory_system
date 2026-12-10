@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'picking_live.dart';
 
 enum PickCategory {
   medicine('Medicine'),
@@ -10,10 +11,70 @@ enum PickCategory {
 
 class BranchOption extends Equatable {
   final String name;
-  const BranchOption(this.name);
+  final List<CategoryWorkStatus> categories;
+  final String completionStatus;
+  const BranchOption(
+    this.name, {
+    this.categories = const [],
+    this.completionStatus = 'pending',
+  });
+  bool get fullyCompleted => completionStatus == 'fully_completed';
+  ReservationReadiness get reservation {
+    final required = categories
+        .where(
+          (c) =>
+              !c.completed && c.reservation != ReservationReadiness.notRequired,
+        )
+        .toList();
+    if (required.isEmpty) return ReservationReadiness.unknown;
+    if (required.any((c) => c.reservation == ReservationReadiness.attention)) {
+      return ReservationReadiness.attention;
+    }
+    if (required.any((c) => c.reservation == ReservationReadiness.reserving)) {
+      return ReservationReadiness.reserving;
+    }
+    if (required.every((c) => c.reservation == ReservationReadiness.ready)) {
+      return ReservationReadiness.ready;
+    }
+    return ReservationReadiness.unknown;
+  }
+
+  bool get mixedReservations =>
+      categories
+          .where(
+            (c) =>
+                !c.completed &&
+                c.reservation != ReservationReadiness.notRequired,
+          )
+          .map((c) => c.reservation)
+          .toSet()
+          .length >
+      1;
+  bool get partiallyCompleted => completionStatus.startsWith('partial_');
+  String get completionLabel => switch (completionStatus) {
+    'fully_completed' => 'Fully completed',
+    'medicine_completed' =>
+      categories.any((c) => c.category == 'General' && c.partiallyCompleted)
+          ? 'Medicine completed · Partial General'
+          : 'Medicine completed',
+    'general_completed' =>
+      categories.any((c) => c.category == 'Medicine' && c.partiallyCompleted)
+          ? 'General completed · Partial Medicine'
+          : 'General completed',
+    'partial_medicine' => 'Partial Medicine',
+    'partial_general' => 'Partial General',
+    'partial_both' => 'Partial Medicine & General',
+    _ => '',
+  };
+  List<String> get processingPickers => categories
+      .where((c) => c.inProcess)
+      .map((c) => c.pickerName)
+      .where((n) => n.isNotEmpty)
+      .toSet()
+      .toList();
 
   @override
-  List<Object?> get props => [name];
+  List<Object?> get props => [name, categories, completionStatus];
 }
 
 class MobileOrderItem extends Equatable {

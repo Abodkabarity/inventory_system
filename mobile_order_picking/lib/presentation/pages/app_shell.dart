@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../verification/verification_controller.dart';
+import '../../verification/verification_page.dart';
+import '../../verification/work_mode_page.dart';
+import '../../core/date_utils_uae.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,15 +13,58 @@ import 'branch_select_page.dart';
 import 'category_select_page.dart';
 import 'login_page.dart';
 import 'pick_list_page.dart';
+import '../widgets/picking_snack_bar.dart';
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key});
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  String? _mode;
+  VerificationController? _verification;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bloc = context.read<MobileOrderBloc>();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      bloc.add(WorkspaceSuspended());
+    } else if (state == AppLifecycleState.resumed) {
+      bloc.add(WorkspaceResumed());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<MobileOrderBloc, MobileOrderState>(
+    return BlocConsumer<MobileOrderBloc, MobileOrderState>(
+      listenWhen: (previous, current) =>
+          (previous.status == MobileOrderStatus.picking &&
+              (current.status != MobileOrderStatus.picking ||
+                  previous.categoryLease?.id != current.categoryLease?.id)) ||
+          (previous.status != current.status &&
+              (current.status == MobileOrderStatus.unauthenticated ||
+                  current.status == MobileOrderStatus.authenticating)),
+      listener: (context, state) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      },
       builder: (context, state) {
         if (state.status == MobileOrderStatus.unauthenticated) {
+          _mode = null;
           return const LoginPage();
         }
 
@@ -27,23 +76,65 @@ class AppShell extends StatelessWidget {
           return const LoadingPage(text: 'Opening store picking...');
         }
 
+        if (_mode == 'verify') {
+          return VerificationPage(
+            controller: _verification!,
+            verifierNames: state.pickerNames,
+            onHome: () => setState(() {
+              _mode = null;
+              _verification = null;
+            }),
+          );
+        }
+        if (_mode == null &&
+            state.status == MobileOrderStatus.branchSelection) {
+          return Stack(
+            children: [
+              WorkModePage(
+                onPrepare: () => setState(() => _mode = 'prepare'),
+                onVerify: () => setState(() {
+                  _mode = 'verify';
+                  final date = ymd(operationalDateUae());
+                  _verification = VerificationController(
+                    SupabaseVerificationGateway(Supabase.instance.client),
+                    date,
+                  );
+                }),
+                onLogout: () =>
+                    context.read<MobileOrderBloc>().add(LogoutRequested()),
+              ),
+              _MessageBanner(state: state),
+            ],
+          );
+        }
         final Widget page;
         if (state.status == MobileOrderStatus.categorySelection) {
           page = const CategorySelectPage();
         } else if (state.status == MobileOrderStatus.picking) {
           page = const PickListPage();
         } else {
-          page = const BranchSelectPage();
+          page = BranchSelectPage(onHome: () => setState(() => _mode = null));
         }
 
-        return Stack(
-          children: [
-            page,
-            _MessageBanner(state: state),
-            if (state.busyMessage.isNotEmpty &&
-                state.status != MobileOrderStatus.picking)
-              _BusyOverlay(message: state.busyMessage),
-          ],
+        return PopScope(
+          canPop: state.status == MobileOrderStatus.branchSelection,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            context.read<MobileOrderBloc>().add(
+              state.status == MobileOrderStatus.picking
+                  ? BackToCategorySelection()
+                  : BranchesRequested(date: state.date),
+            );
+          },
+          child: Stack(
+            children: [
+              page,
+              _MessageBanner(state: state),
+              if (state.busyMessage.isNotEmpty &&
+                  state.status != MobileOrderStatus.picking)
+                _BusyOverlay(message: state.busyMessage),
+            ],
+          ),
         );
       },
     );
@@ -152,13 +243,54 @@ class _BusyOverlay extends StatelessWidget {
   }
 }
 
-class _MessageBanner extends StatelessWidget {
+class _MessageBanner extends StatefulWidget {
   final MobileOrderState state;
 
   const _MessageBanner({required this.state});
 
   @override
+  State<_MessageBanner> createState() => _MessageBannerState();
+}
+
+class _MessageBannerState extends State<_MessageBanner> {
+  Timer? _expiry;
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessageBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.error != widget.state.error ||
+        oldWidget.state.info != widget.state.info) {
+      _scheduleExpiry();
+    }
+  }
+
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    final error = widget.state.error, info = widget.state.info;
+    if (error.isEmpty && info.isEmpty) return;
+    _expiry = Timer(pickingMessageDuration, () {
+      if (!mounted) return;
+      final bloc = context.read<MobileOrderBloc>();
+      if (bloc.state.error == error && bloc.state.info == info) {
+        bloc.add(MessageCleared());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final isError = state.error.isNotEmpty;
     final text = isError ? state.error : state.info;
     if (text.isEmpty) return const SizedBox.shrink();

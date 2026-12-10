@@ -18,6 +18,8 @@ import '../transfer_report/bloc/transfer_report_bloc.dart';
 import '../transfer_report/transfer_report_page.dart';
 import 'product_movement_page.dart';
 import '../../inventory_dashboard/page/stock_check_page.dart';
+import '../picking_monitor/picking_monitor_page.dart';
+import '../picking_monitor/store_verification_page.dart';
 
 class StoreShellPage extends StatefulWidget {
   final String runDate;
@@ -128,6 +130,8 @@ class _StoreShellPageState extends State<StoreShellPage> {
         storeInboxOverdueCount: _overdueStoreStockChecks,
         initialShowStoreInbox: _pendingStoreStockChecks > 0,
       ),
+      PickingMonitorPage(runDate: widget.runDate),
+      const StoreVerificationPage(),
     ];
 
     return Scaffold(
@@ -242,48 +246,66 @@ class _StoreShellPageState extends State<StoreShellPage> {
                 // =====================================
                 // MENU
                 // =====================================
-                _buildMenuItem(
-                  index: 0,
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      _buildMenuItem(
+                        index: 0,
 
-                  icon: Icons.dashboard_rounded,
+                        icon: Icons.dashboard_rounded,
 
-                  title: "Dashboard",
+                        title: "Dashboard",
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      _buildMenuItem(
+                        index: 2,
+                        icon: Icons.compare_arrows_rounded,
+                        title: "Transfer Report",
+                      ),
+
+                      const SizedBox(height: 8),
+                      _buildMenuItem(
+                        index: 1,
+
+                        icon: Icons.move_down,
+
+                        title: "Product Movement",
+                      ),
+
+                      const SizedBox(height: 8),
+                      _buildMenuItem(
+                        index: 3,
+                        icon: Icons.receipt_long_rounded,
+                        title: "Branch Order",
+                      ),
+
+                      const SizedBox(height: 8),
+                      _buildMenuItem(
+                        index: 4,
+                        icon: Icons.inventory_2_rounded,
+                        title: "Stock Check",
+                        badge: _pendingStoreStockChecks,
+                        dangerBadge: _overdueStoreStockChecks > 0,
+                      ),
+
+                      const SizedBox(height: 8),
+                      _buildMenuItem(
+                        index: 5,
+                        icon: Icons.qr_code_scanner_rounded,
+                        title: 'Preparation monitor',
+                      ),
+                      const SizedBox(height: 8),
+                      _buildMenuItem(
+                        index: 6,
+                        icon: Icons.fact_check_outlined,
+                        title: 'Verification Scanning',
+                      ),
+                    ],
+                  ),
                 ),
-
-                const SizedBox(height: 8),
-
-                _buildMenuItem(
-                  index: 2,
-                  icon: Icons.compare_arrows_rounded,
-                  title: "Transfer Report",
-                ),
-
-                const SizedBox(height: 8),
-                _buildMenuItem(
-                  index: 1,
-
-                  icon: Icons.move_down,
-
-                  title: "Product Movement",
-                ),
-
-                const SizedBox(height: 8),
-                _buildMenuItem(
-                  index: 3,
-                  icon: Icons.receipt_long_rounded,
-                  title: "Branch Order",
-                ),
-
-                const SizedBox(height: 8),
-                _buildMenuItem(
-                  index: 4,
-                  icon: Icons.inventory_2_rounded,
-                  title: "Stock Check",
-                  badge: _pendingStoreStockChecks,
-                  dangerBadge: _overdueStoreStockChecks > 0,
-                ),
-
-                const Spacer(),
 
                 // =====================================
                 // FOOTER

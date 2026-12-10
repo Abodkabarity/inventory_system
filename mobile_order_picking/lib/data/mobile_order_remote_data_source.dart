@@ -1,11 +1,65 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../domain/picking_live.dart';
+import 'package:uuid/uuid.dart';
+import '../domain/batch_pick.dart';
+import '../core/store_branch_identity_registry.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/date_utils_uae.dart';
 import '../domain/entities.dart';
+import '../domain/transfer_export.dart';
 
 class MobileOrderRemoteDataSource {
+  Future<List<TransferExportRow>> fetchTransferExport({
+    required String branch,
+    required DateTime date,
+    required PickCategory category,
+  }) async {
+    final data = await client
+        .rpc(
+          'mobile_pick_transfer_export',
+          params: {
+            'p_branch': branch,
+            'p_date': ymd(date),
+            'p_category': category.label,
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    if (data['branch'] != branch ||
+        data['movement_date'] != ymd(date) ||
+        data['category'] != category.label) {
+      throw const FormatException(
+        'Export does not match this branch and section.',
+      );
+    }
+    return (data['rows'] as List)
+        .map(
+          (r) =>
+              TransferExportRow.fromJson(Map<String, dynamic>.from(r as Map)),
+        )
+        .toList();
+  }
+
+  Future<void> reconcileBatch({
+    required String lineId,
+    required int revision,
+    required String transferReference,
+    required String ledgerHash,
+  }) async {
+    await client.rpc(
+      'mobile_pick_reconcile',
+      params: {
+        'p_line_id': lineId,
+        'p_revision': revision,
+        'p_transfer_reference': transferReference,
+        'p_ledger_hash': ledgerHash,
+      },
+    );
+  }
+
   final SupabaseClient client;
 
   MobileOrderRemoteDataSource(this.client);
@@ -45,7 +99,7 @@ class MobileOrderRemoteDataSource {
     }
 
     final role = (data['role'] ?? '').toString().trim().toLowerCase();
-    final isActive = (data['is_active'] as bool?) ?? true;
+    final isActive = data['is_active'] == true;
 
     if (!isActive) {
       throw Exception('This account is inactive. Please contact admin.');
@@ -69,71 +123,337 @@ class MobileOrderRemoteDataSource {
     return message;
   }
 
+  CategoryLease? get activeLease => _lease;
+  Future<CategoryLease> resumeCategory() async {
+    final l = _lease!;
+    final result = await client
+        .rpc(
+          'mobile_pick_category',
+          params: {
+            'p_action': 'resume',
+            'p_branch': l.branch,
+            'p_date': ymd(l.date),
+            'p_category': l.category.label,
+            'p_picker': l.pickerName,
+            'p_client_id': await _clientId(),
+            'p_claim_id': l.id,
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+    final resumed = CategoryLease.fromJson(
+      Map<String, dynamic>.from(result as Map),
+    );
+    if (resumed.id != l.id) {
+      throw StateError(
+        'Section ownership changed. Ask Store to review this device.',
+      );
+    }
+    if (_lease?.id == l.id) _lease = resumed;
+    return resumed;
+  }
+
+  void clearLocalLease() => _lease = null;
+  Future<Map<String, dynamic>> pauseCategory(String request, bool keep) async {
+    final l = _lease!;
+    return Map<String, dynamic>.from(
+      await client
+              .rpc(
+                'mobile_pick_pause',
+                params: {
+                  'p_branch': l.branch,
+                  'p_date': ymd(l.date),
+                  'p_category': l.category.label,
+                  'p_picker': l.pickerName,
+                  'p_client_id': await _clientId(),
+                  'p_claim_id': l.id,
+                  'p_request_id': request,
+                  'p_keep_workspace': keep,
+                },
+              )
+              .timeout(const Duration(seconds: 15))
+          as Map,
+    );
+  }
+
+  void restoreOfflineLease(Map<String, dynamic> value) {
+    _lease = CategoryLease.fromJson(value);
+  }
+
+  Future<Map<String, dynamic>> offlineCall(
+    String action, {
+    String? request,
+    List<dynamic> rows = const [],
+  }) async {
+    final l = _lease;
+    if (l == null) throw StateError('Reopen the offline workspace.');
+    return Map<String, dynamic>.from(
+      await client
+              .rpc(
+                'mobile_pick_offline',
+                params: {
+                  'p_action': action,
+                  'p_branch': l.branch,
+                  'p_date': ymd(l.date),
+                  'p_category': l.category.label,
+                  'p_picker': l.pickerName,
+                  'p_client_id': await _clientId(),
+                  'p_claim_id': l.id,
+                  'p_request_id': request,
+                  'p_rows': rows,
+                },
+              )
+              .timeout(const Duration(seconds: 65))
+          as Map,
+    );
+  }
+
+  CategoryLease? _lease;
+  Future<String>? _deviceId;
+  RealtimeChannel? _liveChannel;
+  bool _channelReady = false;
+  Map<String, dynamic>? _presence;
+
+  Future<String> _clientId() => _deviceId ??= () async {
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'mobile_picking_device_id_v1';
+    final saved = prefs.getString(key);
+    if (saved != null) return saved;
+    final id = const Uuid().v4();
+    await prefs.setString(key, id);
+    return id;
+  }();
+
+  Future<CategoryLease> acquireCategory({
+    required String branch,
+    required DateTime date,
+    required PickCategory category,
+    required String pickerName,
+  }) async {
+    final result = await client
+        .rpc(
+          'mobile_pick_category',
+          params: {
+            'p_action': 'acquire',
+            'p_branch': branch,
+            'p_date': ymd(date),
+            'p_category': category.label,
+            'p_picker': pickerName.trim(),
+            'p_client_id': await _clientId(),
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+    return _lease = CategoryLease.fromJson(
+      Map<String, dynamic>.from(result as Map),
+    );
+  }
+
+  Future<CategoryLease> renewCategory() async {
+    final lease = _lease;
+    if (lease == null) throw Exception('Reopen the section to continue.');
+    final result = await client
+        .rpc(
+          'mobile_pick_category',
+          params: {
+            'p_action': 'heartbeat',
+            'p_branch': lease.branch,
+            'p_date': ymd(lease.date),
+            'p_category': lease.category.label,
+            'p_picker': lease.pickerName,
+            'p_client_id': await _clientId(),
+            'p_claim_id': lease.id,
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+    final renewed = CategoryLease.fromJson(
+      Map<String, dynamic>.from(result as Map),
+    );
+    if (_lease?.id == lease.id) _lease = renewed;
+    return renewed;
+  }
+
+  Future<void> releaseCategory() async {
+    final lease = _lease;
+    _lease =
+        null; // Fence local writes immediately, including a late camera result.
+    if (lease == null) return;
+    await client
+        .rpc(
+          'mobile_pick_category',
+          params: {
+            'p_action': 'release',
+            'p_branch': lease.branch,
+            'p_date': ymd(lease.date),
+            'p_category': lease.category.label,
+            'p_picker': lease.pickerName,
+            'p_client_id': await _clientId(),
+            'p_claim_id': lease.id,
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+  }
+
+  Future<Map<String, dynamic>> _proof(
+    String branch,
+    DateTime date,
+    PickCategory category,
+    String picker,
+  ) async {
+    final lease = _lease;
+    if (lease == null ||
+        lease.branch != branch ||
+        ymd(lease.date) != ymd(date) ||
+        lease.category != category ||
+        lease.pickerName != picker.trim()) {
+      throw Exception(
+        'This section is no longer open on this device. Reopen it.',
+      );
+    }
+    return {'p_client_id': await _clientId(), 'p_claim_id': lease.id};
+  }
+
   Future<List<BranchOption>> fetchBranchesForDate(DateTime date) async {
-    final dateText = ymd(date);
-
-    final names = <String>{
-      ...await _fetchSubmittedBranchNames(dateText),
-      ...await _fetchMovementBranchNames(dateText),
-    };
-
-    final sorted = names.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return sorted.map(BranchOption.new).toList();
+    final result = await client
+        .rpc('mobile_pick_directory', params: {'p_date': ymd(date)})
+        .timeout(const Duration(seconds: 20));
+    final rows = List<Map<String, dynamic>>.from(result as List);
+    StoreBranchIdentityRegistry.groups.value = Map.unmodifiable({
+      ...StoreBranchIdentityRegistry.groups.value,
+      for (final row in rows)
+        '${row['name']}'.trim().toUpperCase(): '${row['branch_group'] ?? ''}',
+    });
+    return rows
+        .map(
+          (row) => BranchOption(
+            '${row['name']}',
+            completionStatus: (row['completion_status'] ?? 'pending')
+                .toString(),
+            categories: (row['categories'] as List? ?? [])
+                .map(
+                  (r) => CategoryWorkStatus.fromJson(
+                    Map<String, dynamic>.from(r as Map),
+                  ),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
   }
 
-  Future<Set<String>> _fetchSubmittedBranchNames(String dateText) async {
-    final names = <String>{};
-    const pageSize = 1000;
-    var from = 0;
-
-    while (true) {
-      final rows = await client
-          .from('order_submissions')
-          .select('branch_name,status')
-          .eq('run_date', dateText)
-          .order('branch_name')
-          .range(from, from + pageSize - 1);
-
-      final page = List<Map<String, dynamic>>.from(rows);
-      for (final row in page) {
-        if (!_isSubmitted(row['status'])) continue;
-        final name = (row['branch_name'] ?? '').toString().trim();
-        if (name.isNotEmpty) names.add(name);
-      }
-
-      if (page.length < pageSize) break;
-      from += pageSize;
+  Stream<PickingLiveUpdate> watchBranches(DateTime date) {
+    late StreamController<PickingLiveUpdate> controller;
+    RealtimeChannel? channel;
+    void send(PickingLiveUpdate event) {
+      if (!controller.isClosed) controller.add(event);
     }
 
-    return names;
+    controller = StreamController<PickingLiveUpdate>(
+      onListen: () {
+        final ch = client.channel(
+          'mobile-pick-live:${ymd(date)}',
+          opts: RealtimeChannelConfig(private: true, key: const Uuid().v4()),
+        );
+        channel = ch;
+        _liveChannel = ch;
+        _channelReady = false;
+        ch
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'mobile_pick_reservation_updates',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'movement_date',
+                value: ymd(date),
+              ),
+              callback: (_) => send(const PickingLiveUpdate(refresh: true)),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'order_submissions',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'run_date',
+                value: ymd(date),
+              ),
+              callback: (_) => send(const PickingLiveUpdate(refresh: true)),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'mobile_pick_category_status',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'movement_date',
+                value: ymd(date),
+              ),
+              callback: (_) => send(const PickingLiveUpdate(refresh: true)),
+            )
+            .onPresenceSync((_) {
+              final viewers = <String, Set<String>>{};
+              for (final state in ch.presenceState()) {
+                for (final presence in state.presences) {
+                  final payload = presence.payload;
+                  final branch = (payload['branch'] ?? '').toString();
+                  final picker = (payload['picker'] ?? '').toString();
+                  if (payload['date'] == ymd(date) &&
+                      branch.isNotEmpty &&
+                      picker.isNotEmpty) {
+                    viewers.putIfAbsent(branch, () => {}).add(picker);
+                  }
+                }
+              }
+              send(
+                PickingLiveUpdate(
+                  viewers: {
+                    for (final e in viewers.entries)
+                      e.key: e.value.toList()..sort(),
+                  },
+                ),
+              );
+            })
+            .subscribe((status, error) {
+              if (_liveChannel != ch) return;
+              _channelReady = status == RealtimeSubscribeStatus.subscribed;
+              send(
+                PickingLiveUpdate(
+                  connected: _channelReady,
+                  refresh: _channelReady,
+                ),
+              );
+              if (_channelReady && _presence != null) {
+                unawaited(
+                  ch.track(_presence!).then((_) {}).catchError((Object _) {}),
+                );
+              }
+            });
+      },
+      onCancel: () async {
+        if (_liveChannel == channel) {
+          _liveChannel = null;
+          _channelReady = false;
+        }
+        if (channel != null) await client.removeChannel(channel!);
+      },
+    );
+    return controller.stream;
   }
 
-  Future<Set<String>> _fetchMovementBranchNames(String dateText) async {
-    final names = <String>{};
-    const pageSize = 1000;
-    var from = 0;
-
-    while (true) {
-      final rows = await client
-          .from('product_movement_history')
-          .select('branch,movement_type')
-          .eq('movement_date', dateText)
-          .order('branch')
-          .range(from, from + pageSize - 1);
-
-      final page = List<Map<String, dynamic>>.from(rows);
-      for (final row in page) {
-        if (!_isDailyOrder(row['movement_type'])) continue;
-        final name = (row['branch'] ?? '').toString().trim();
-        if (name.isNotEmpty) names.add(name);
-      }
-
-      if (page.length < pageSize) break;
-      from += pageSize;
+  Future<void> setBranchPresence(
+    String? branch,
+    DateTime date,
+    String pickerName,
+  ) async {
+    _presence = branch == null
+        ? null
+        : {'branch': branch, 'date': ymd(date), 'picker': pickerName.trim()};
+    final channel = _liveChannel;
+    if (channel == null || !_channelReady) return;
+    if (_presence == null) {
+      await channel.untrack();
+    } else {
+      await channel.track(_presence!);
     }
-
-    return names;
   }
 
   Future<List<MobileOrderItem>> fetchBranchOrder({
@@ -282,6 +602,65 @@ class MobileOrderRemoteDataSource {
     return out;
   }
 
+  Future<BatchWorkspace> batchAction({
+    required String action,
+    required String branch,
+    required DateTime date,
+    required PickCategory category,
+    required String pickerName,
+    required String itemCode,
+    num? qty,
+    int revision = 0,
+    String? barcode,
+    bool returned = false,
+  }) async {
+    final result = await client
+        .rpc(
+          'mobile_pick_batch_claimed',
+          params: {
+            ...await _proof(branch, date, category, pickerName),
+            'p_action': action,
+            'p_branch': branch,
+            'p_date': ymd(date),
+            'p_category': category.label,
+            'p_picker': pickerName.trim(),
+            'p_item': itemCode,
+            'p_qty': qty,
+            'p_revision': revision,
+            'p_barcode': barcode,
+            'p_returned': returned,
+            'p_request_id': action == 'view' ? null : const Uuid().v4(),
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    return BatchWorkspace.fromJson(Map<String, dynamic>.from(result as Map));
+  }
+
+  Future<Map<String, BatchPick>> loadBatchPicks({
+    required String branch,
+    required DateTime date,
+    required PickCategory category,
+    required String pickerName,
+  }) async {
+    final result = await client
+        .rpc(
+          'mobile_pick_batch_claimed',
+          params: {
+            ...await _proof(branch, date, category, pickerName),
+            'p_action': 'restore',
+            'p_branch': branch,
+            'p_date': ymd(date),
+            'p_category': category.label,
+            'p_picker': pickerName.trim(),
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    final rows = (result['lines'] as List).map(
+      (row) => BatchPick.fromJson(Map<String, dynamic>.from(row as Map)),
+    );
+    return {for (final line in rows) line.itemCode: line};
+  }
+
   Future<void> submitPickedItems({
     required String branch,
     required DateTime date,
@@ -290,112 +669,33 @@ class MobileOrderRemoteDataSource {
     required List<MobileOrderItem> items,
     required Map<String, PickedItem> picked,
   }) async {
-    final itemByCode = {for (final item in items) item.itemCode: item};
-    final pickedRows = picked.values
-        .where((pickedItem) => itemByCode.containsKey(pickedItem.itemCode))
-        .toList();
-    if (pickedRows.isEmpty) {
-      throw Exception('No scanned items to upload.');
-    }
-
-    final sessionId = await _ensurePickSession(
+    final lines = await loadBatchPicks(
       branch: branch,
       date: date,
-      pickerName: pickerName,
       category: category,
+      pickerName: pickerName,
     );
-
-    final rows = <Map<String, dynamic>>[];
-    for (final pickedItem in pickedRows) {
-      final item = itemByCode[pickedItem.itemCode]!;
-      rows.add({
-        'session_id': sessionId,
-        'branch': branch,
-        'movement_date': ymd(date),
-        'category': category.label,
-        'picker_name': pickerName,
-        'item_code': item.itemCode,
-        'item_name': item.itemName,
-        'expected_qty': item.expectedQty,
-        'picked_qty': pickedItem.pickedQty,
-        'scanned_barcode': pickedItem.scannedBarcode,
-        'item_barcode': item.barcode,
-        'is_matched': true,
-        'source_id': item.sourceId,
-        'product_movement_id': int.tryParse(item.movementId),
-      });
+    final validCodes = items.map((e) => e.itemCode).toSet();
+    final confirmed = lines.values.where(
+      (e) => e.status == 'confirmed' && validCodes.contains(e.itemCode),
+    );
+    if (confirmed.isEmpty && !lines.values.any((e) => e.uploaded)) {
+      throw Exception(
+        'Complete an item or mark it not found before uploading.',
+      );
     }
-
-    if (rows.isNotEmpty) {
-      await _savePickResults(sessionId: sessionId, rows: rows);
-    }
-  }
-
-  Future<String> _ensurePickSession({
-    required String branch,
-    required DateTime date,
-    required String pickerName,
-    required PickCategory category,
-  }) async {
-    final existing = await client
-        .from('mobile_order_pick_sessions')
-        .select('id')
-        .eq('branch', branch)
-        .eq('movement_date', ymd(date))
-        .eq('picker_name', pickerName)
-        .eq('category', category.label)
-        .limit(1);
-
-    final existingRows = List<Map<String, dynamic>>.from(existing);
-    if (existingRows.isNotEmpty) {
-      return (existingRows.first['id'] ?? '').toString();
-    }
-
-    final inserted = await client
-        .from('mobile_order_pick_sessions')
-        .insert({
-          'branch': branch,
-          'movement_date': ymd(date),
-          'picker_name': pickerName,
-          'category': category.label,
-          'status': 'in_progress',
-        })
-        .select('id')
-        .single();
-
-    return (inserted['id'] ?? '').toString();
-  }
-
-  Future<void> _savePickResults({
-    required String sessionId,
-    required List<Map<String, dynamic>> rows,
-  }) async {
-    final existing = await client
-        .from('mobile_order_pick_results')
-        .select('item_code')
-        .eq('session_id', sessionId);
-
-    final existingCodes = List<Map<String, dynamic>>.from(existing)
-        .map((row) => (row['item_code'] ?? '').toString())
-        .where((code) => code.isNotEmpty)
-        .toSet();
-
-    final inserts = <Map<String, dynamic>>[];
-    for (final row in rows) {
-      final itemCode = (row['item_code'] ?? '').toString();
-      if (existingCodes.contains(itemCode)) {
-        await client
-            .from('mobile_order_pick_results')
-            .update(row)
-            .eq('session_id', sessionId)
-            .eq('item_code', itemCode);
-      } else {
-        inserts.add(row);
-      }
-    }
-
-    if (inserts.isNotEmpty) {
-      await client.from('mobile_order_pick_results').insert(inserts);
+    // Each item is atomic and resumable. A lost response is recovered by restore;
+    // previously uploaded items are not inserted again on a later attempt.
+    for (final line in confirmed) {
+      await batchAction(
+        action: 'submit',
+        branch: branch,
+        date: date,
+        category: category,
+        pickerName: pickerName,
+        itemCode: line.itemCode,
+        revision: line.revision,
+      );
     }
   }
 
@@ -423,10 +723,6 @@ class MobileOrderRemoteDataSource {
   num _num(dynamic value) {
     if (value is num) return value;
     return num.tryParse((value ?? '0').toString()) ?? 0;
-  }
-
-  bool _isSubmitted(dynamic value) {
-    return (value ?? '').toString().trim().toLowerCase() == 'submitted';
   }
 
   bool _isDailyOrder(dynamic value) {

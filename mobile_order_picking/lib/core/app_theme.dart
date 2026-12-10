@@ -9,15 +9,29 @@ class AppTheme {
   static const bg = Color(0xfff4f8fc);
 
   static ThemeData light() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: blue,
-      primary: blue,
-      secondary: deepBlue,
-      surface: Colors.white,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: blue,
+          primary: blue,
+          secondary: deepBlue,
+          surface: Colors.white,
+        ).copyWith(
+          onPrimary: Colors.white,
+          onSecondary: Colors.white,
+          onTertiary: Colors.white,
+        );
 
     return ThemeData(
       useMaterial3: true,
+      dialogTheme: const DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
+      datePickerTheme: const DatePickerThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
+      timePickerTheme: const TimePickerThemeData(backgroundColor: Colors.white),
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       fontFamily: 'Roboto',
@@ -47,6 +61,12 @@ class AppTheme {
           borderSide: const BorderSide(color: blue, width: 2),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: Colors.black),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: Colors.black),
+      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: blue,
@@ -55,7 +75,11 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          textStyle: const TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ),
     );

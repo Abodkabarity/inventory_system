@@ -1,0 +1,1239 @@
+import 'disconnect_device_button.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../widgets/dashboard_theme.dart';
+import 'picking_monitor_controller.dart';
+import 'picking_monitor_models.dart';
+import 'picking_monitor_repository.dart';
+import 'picking_branch_dialog.dart';
+import 'picking_excel_save.dart';
+import 'picking_transfer_workbook.dart';
+import 'picking_depth_surface.dart';
+import 'picking_work_cycle.dart';
+
+const pickingPalette = DashboardPalette(
+  header: [Color(0xff302044), Color(0xff634081), Color(0xff211a38)],
+  accent: Color(0xff7354bd),
+  wave: Color(0xffb48ed6),
+  edge: Color(0xffe3ceff),
+  glow: Color(0xffcc9fff),
+  surface: Color(0xfff1f3fa),
+  border: Color(0xffe4d9ee),
+);
+String preparationLabel(PreparationStatus s) => switch (s) {
+  PreparationStatus.completed => 'Completed',
+  PreparationStatus.partial => 'Partial complete',
+  PreparationStatus.working => 'In progress',
+  PreparationStatus.paused => 'Paused',
+  PreparationStatus.openedOnly => 'Opened only',
+  PreparationStatus.notStarted => 'Not started',
+};
+Color preparationColor(PreparationStatus s) => switch (s) {
+  PreparationStatus.completed => const Color(0xff218354),
+  PreparationStatus.partial => const Color(0xffb77712),
+  PreparationStatus.working => const Color(0xff286ed1),
+  PreparationStatus.paused => const Color(0xff697587),
+  PreparationStatus.openedOnly => const Color(0xff4a89a4),
+  PreparationStatus.notStarted => const Color(0xff8866aa),
+};
+
+class PickingBadge extends StatelessWidget {
+  final String text;
+  final Color color;
+  const PickingBadge(this.text, this.color, {super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: color.withValues(alpha: .22)),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+void pickingNotice(BuildContext context, String text, {bool error = false}) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.clearSnackBars();
+  messenger.removeCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      duration: const Duration(seconds: 5),
+      backgroundColor: error
+          ? const Color(0xffb3261e)
+          : const Color(0xff24764e),
+      content: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    ),
+  );
+}
+
+String pickingError(Object e) =>
+    e is PostgrestException &&
+        (e.code == 'PT409' || e.code == '22023' || e.code == '42501')
+    ? e.message
+    : e is TimeoutException
+    ? 'Connection timed out. Refresh saved results before trying again.'
+    : 'Could not complete this request. Check your connection and refresh.';
+
+class PickingMonitorPage extends StatefulWidget {
+  final String runDate;
+  final PickingMonitorRepository? repository;
+  final DateTime Function()? clock;
+  const PickingMonitorPage({
+    super.key,
+    required this.runDate,
+    this.repository,
+    this.clock,
+  });
+  @override
+  State<PickingMonitorPage> createState() => _PickingMonitorPageState();
+}
+
+class _PickingMonitorPageState extends State<PickingMonitorPage>
+    with WidgetsBindingObserver {
+  late final PickingMonitorController controller;
+  final search = TextEditingController();
+  PreparationStatus? filter;
+  Timer? _cycleTimer;
+  bool _followCurrent = true, _reviewOpen = false, _scanReviewsOnly = false;
+  DateTime get _instant => (widget.clock ?? DateTime.now)();
+  PickingWorkCycle get _cycle => PickingWorkCycle.at(_instant);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    controller = PickingMonitorController(
+      widget.repository ??
+          SupabasePickingMonitorRepository(Supabase.instance.client),
+    );
+    unawaited(controller.start(_cycle.orderDate));
+    _armCycle();
+  }
+
+  void _armCycle() {
+    _cycleTimer?.cancel();
+    _cycleTimer = Timer(
+      _cycle.endUtc.difference(_instant.toUtc()) +
+          const Duration(milliseconds: 50),
+      _syncCycle,
+    );
+  }
+
+  void _syncCycle() {
+    if (!mounted) return;
+    _armCycle();
+    if (!_followCurrent || controller.date == _cycle.orderDate || _reviewOpen) {
+      return;
+    }
+    unawaited(controller.start(_cycle.orderDate));
+  }
+
+  Future<void> _openBranch(MonitorBranch branch) async {
+    _reviewOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => PickingBranchDialog(
+          branchName: branch.branch,
+          controller: controller,
+          initialVerificationCategory: branch.scanReviews.firstOrNull?.category,
+        ),
+      );
+    } finally {
+      _reviewOpen = false;
+      if (mounted) _syncCycle();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PickingMonitorPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.runDate != widget.runDate) _syncCycle();
+  }
+
+  Widget _headerMetadata() => Container(
+    key: const ValueKey('picking-header-metadata'),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(17),
+      border: Border.all(color: Colors.white.withValues(alpha: .16)),
+    ),
+    child: Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.black,
+            backgroundColor: Colors.white,
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          icon: const Icon(Icons.calendar_month_outlined, size: 18),
+          label: Text(controller.date),
+          onPressed: () async {
+            final selected = await showDatePicker(
+              context: context,
+              initialDate: DateTime.tryParse(controller.date) ?? DateTime.now(),
+              firstDate: DateTime(2025),
+              lastDate: DateTime.now().add(const Duration(days: 1)),
+            );
+            if (selected != null && mounted) {
+              final date = DateFormat('yyyy-MM-dd').format(selected);
+              _followCurrent = date == _cycle.orderDate;
+              unawaited(controller.start(date));
+            }
+          },
+        ),
+        Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: controller.connected
+                ? const Color(0xffe8f8ef)
+                : const Color(0xfffff1e6),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.circle,
+                size: 7,
+                color: controller.connected
+                    ? const Color(0xff18a55e)
+                    : const Color(0xffb77712),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                controller.connected ? 'Live updates' : 'Reconnecting',
+                style: TextStyle(
+                  color: controller.connected
+                      ? const Color(0xff166534)
+                      : const Color(0xff995300),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (controller.lastSync != null)
+          SizedBox(
+            height: 40,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Last updated',
+                  style: TextStyle(color: Colors.white70, fontSize: 10),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  DateFormat('HH:mm:ss').format(controller.lastSync!),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        IconButton(
+          tooltip: 'Refresh preparation',
+          onPressed: controller.loading ? null : controller.refresh,
+          style: IconButton.styleFrom(
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white54,
+            backgroundColor: Colors.white.withValues(alpha: .10),
+            minimumSize: const Size(40, 40),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          icon: const Icon(Icons.refresh_rounded, size: 22),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cycleTimer?.cancel();
+    search.dispose();
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncCycle();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _cycleTimer?.cancel();
+    }
+    controller.foreground(state == AppLifecycleState.resumed);
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller,
+    builder: (context, _) => Scaffold(
+      backgroundColor: pickingPalette.surface,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final narrow = box.maxWidth < 700;
+          final metricColumns = box.maxWidth >= 1250
+              ? 5
+              : box.maxWidth >= 700
+              ? 3
+              : 2;
+          final term = search.text.trim().toLowerCase();
+          final filtered = controller.branches
+              .where(
+                (b) =>
+                    (filter == null || b.status == filter) &&
+                    (!_scanReviewsOnly || b.scanReviews.isNotEmpty) &&
+                    (term.isEmpty ||
+                        '${b.displayName} ${b.sections.expand((s) => s.names).join(' ')}'
+                            .toLowerCase()
+                            .contains(term)),
+              )
+              .toList();
+          final rows = [
+            ...filtered.where((b) => b.scanningCompleted),
+            ...filtered.where(
+              (b) =>
+                  !b.scanningCompleted &&
+                  b.nonempty.any(
+                    (s) =>
+                        s.completed && s.verification['phase'] == 'completed',
+                  ),
+            ),
+            ...filtered.where(
+              (b) =>
+                  !b.scanningCompleted &&
+                  !b.nonempty.any(
+                    (s) =>
+                        s.completed && s.verification['phase'] == 'completed',
+                  ),
+            ),
+          ];
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    DashboardWaveHeader(
+                      palette: pickingPalette,
+                      child: Padding(
+                        padding: EdgeInsets.all(narrow ? 20 : 28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: .13),
+                                    borderRadius: BorderRadius.circular(19),
+                                  ),
+                                  child: const Icon(
+                                    Icons.qr_code_scanner_rounded,
+                                    color: Colors.white,
+                                    size: 30,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'ORDER PREPARATION',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.white70,
+                                          letterSpacing: 1.5,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        'Preparation monitor',
+                                        style: TextStyle(
+                                          fontSize: narrow ? 23 : 29,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      const Text(
+                                        'Follow each branch. Review uploaded Qty. Download the Transfer Excel.',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (box.maxWidth >= 1100) ...[
+                                  _headerMetadata(),
+                                  const SizedBox(width: 12),
+                                ],
+                              ],
+                            ),
+                            if (box.maxWidth < 1100) ...[
+                              const SizedBox(height: 16),
+                              _headerMetadata(),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        narrow ? 16 : 24,
+                        18,
+                        narrow ? 16 : 24,
+                        10,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 14,
+                            runSpacing: 14,
+                            children:
+                                <PreparationStatus?>[
+                                  null,
+                                  PreparationStatus.completed,
+                                  PreparationStatus.partial,
+                                  PreparationStatus.working,
+                                  PreparationStatus.notStarted,
+                                ].map((s) {
+                                  final c = s == null
+                                      ? pickingPalette.accent
+                                      : preparationColor(s);
+                                  return SizedBox(
+                                    width:
+                                        (box.maxWidth -
+                                            (narrow ? 32 : 48) -
+                                            14 * (metricColumns - 1)) /
+                                        metricColumns,
+                                    height: 100,
+                                    child: PickingDepthSurface(
+                                      color: c,
+                                      radius: 17,
+                                      depth: 6,
+                                      animate: false,
+                                      child: DashboardMetricCard(
+                                        id: s?.name ?? 'all',
+                                        title: s == null
+                                            ? 'All Branches'
+                                            : preparationLabel(s),
+                                        count: s == null
+                                            ? controller.branches.length
+                                            : controller.branches
+                                                  .where((b) => b.status == s)
+                                                  .length,
+                                        icon: s == null
+                                            ? Icons.storefront_outlined
+                                            : s == PreparationStatus.completed
+                                            ? Icons.task_alt
+                                            : s == PreparationStatus.partial
+                                            ? Icons.pie_chart_outline
+                                            : s == PreparationStatus.working
+                                            ? Icons.inventory_2_outlined
+                                            : s == PreparationStatus.paused
+                                            ? Icons.pause_circle_outline
+                                            : s == PreparationStatus.openedOnly
+                                            ? Icons.touch_app_outlined
+                                            : Icons.hourglass_empty,
+                                        color: c,
+                                        background: [
+                                          Colors.white,
+                                          Color.lerp(c, Colors.white, .88)!,
+                                        ],
+                                        small: true,
+                                        selected:
+                                            filter == s && !_scanReviewsOnly,
+                                        onTap: () => setState(() {
+                                          filter = filter == s ? null : s;
+                                          _scanReviewsOnly = false;
+                                          if (s == null) search.clear();
+                                        }),
+                                        keyPrefix: 'picking-metric',
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                          ),
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: narrow ? box.maxWidth - 32 : 300,
+                                child: TextField(
+                                  controller: search,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    hintText: 'Search branch or preparer',
+                                    prefixIcon: const Icon(Icons.search),
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: BorderSide(
+                                        color: pickingPalette.border,
+                                      ),
+                                    ),
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              if (filter != null)
+                                InputChip(
+                                  label: Text(preparationLabel(filter!)),
+                                  onDeleted: () =>
+                                      setState(() => filter = null),
+                                ),
+                              if (_scanReviewsOnly)
+                                InputChip(
+                                  label: const Text('Scan reviews only'),
+                                  onDeleted: () =>
+                                      setState(() => _scanReviewsOnly = false),
+                                ),
+                              if (!_followCurrent)
+                                TextButton.icon(
+                                  onPressed: () {
+                                    _followCurrent = true;
+                                    _syncCycle();
+                                  },
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.black,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.today_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Current cycle'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Submitted branch orders. Each section has its own preparer and progress.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.black54,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            PickingWorkCycle.forOrderDate(
+                              controller.date,
+                            ).label,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xff65758b),
+                            ),
+                          ),
+                          if (controller.branches.any((b) => b.disconnected))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: PickingBadge(
+                                '${controller.branches.where((b) => b.disconnected).length} branch(es) with a lost picker connection',
+                                const Color(0xffb3261e),
+                              ),
+                            ),
+                          if (controller.error.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      controller.error,
+                                      style: const TextStyle(
+                                        color: Color(0xffb3261e),
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: controller.refresh,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.black,
+                                    ),
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (controller.branches.any((b) => b.scanReviews.isNotEmpty))
+                SliverToBoxAdapter(
+                  child: Container(
+                    margin: EdgeInsets.fromLTRB(
+                      narrow ? 16 : 24,
+                      0,
+                      narrow ? 16 : 24,
+                      18,
+                    ),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xfffff1ef),
+                      border: Border.all(color: const Color(0xfff1b7ae)),
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: Wrap(
+                      spacing: 20,
+                      runSpacing: 14,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Color(0xffb3261e),
+                          size: 30,
+                        ),
+                        SizedBox(
+                          width: narrow
+                              ? (box.maxWidth - 104).clamp(150, 500).toDouble()
+                              : 480,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${controller.branches.expand((b) => b.scanReviews).length} section(s) need scan review',
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xff9e211b),
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              const Text(
+                                'Excel is locked. Open Review scan differences, check the quantities and approve the section.',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Color(0xff66352e),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xffb3261e),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 17,
+                            ),
+                          ),
+                          onPressed: () => setState(() {
+                            _scanReviewsOnly = !_scanReviewsOnly;
+                            filter = null;
+                            search.clear();
+                          }),
+                          icon: Icon(
+                            _scanReviewsOnly
+                                ? Icons.view_list_outlined
+                                : Icons.fact_check_outlined,
+                          ),
+                          label: Text(
+                            _scanReviewsOnly
+                                ? 'Show all branches'
+                                : 'Show scan reviews',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (controller.loading)
+                const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (rows.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(30),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.fact_check_outlined,
+                            size: 48,
+                            color: pickingPalette.accent,
+                          ),
+                          const SizedBox(height: 15),
+                          Text(
+                            controller.branches.isEmpty
+                                ? 'No submitted branch orders for this date.'
+                                : 'No branches match these filters.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 16 : 24,
+                    6,
+                    narrow ? 16 : 24,
+                    28,
+                  ),
+                  sliver: SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.crossAxisExtent >= 1400
+                          ? 3
+                          : constraints.crossAxisExtent >= 850
+                          ? 2
+                          : 1;
+                      // Fixed card geometry keeps statuses and actions aligned across branches.
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent: 403,
+                          crossAxisSpacing: 23,
+                          mainAxisSpacing: 23,
+                        ),
+                        itemCount: rows.length,
+                        itemBuilder: (context, i) => _BranchCard(
+                          key: ValueKey(rows[i].branch),
+                          branch: rows[i],
+                          controller: controller,
+                          onReview: () => _openBranch(rows[i]),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _BranchCard extends StatelessWidget {
+  final MonitorBranch branch;
+  final PickingMonitorController controller;
+  final VoidCallback onReview;
+  const _BranchCard({
+    super.key,
+    required this.branch,
+    required this.controller,
+    required this.onReview,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = preparationColor(branch.status);
+    return PickingDepthSurface(
+      color: c,
+      identity: branch.branch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 17, 18, 12),
+            child: Row(
+              children: [
+                PickingRaisedIcon(
+                  color: c,
+                  icon: Icons.storefront_rounded,
+                  size: 42,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        branch.displayName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.black,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      PickingBadge(
+                        branch.scanningCompleted
+                            ? 'Scanning completed'
+                            : preparationLabel(branch.status),
+                        c,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                PickingProgressRing(
+                  done: branch.uploaded,
+                  total: branch.required,
+                  color: c,
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 19),
+            child: Row(
+              children: [
+                Text(
+                  '${branch.uploaded}',
+                  style: TextStyle(
+                    fontSize: 23,
+                    height: 1.05,
+                    fontWeight: FontWeight.w800,
+                    color: c,
+                  ),
+                ),
+                Text(
+                  ' / ${branch.required} uploaded',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xff526079),
+                  ),
+                ),
+                const Spacer(),
+                if (branch.issues > 0)
+                  Tooltip(
+                    message:
+                        'Short Qty, Not found or unreadable uploaded results',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          size: 15,
+                          color: Color(0xffb77712),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${branch.issues} to review',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xff9e6510),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 13),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final s in branch.sections) ...[
+                  if (s != branch.sections.first) const SizedBox(width: 10),
+                  Expanded(
+                    child: _SectionTile(
+                      section: s,
+                      disconnect: DisconnectDeviceButton(
+                        branch: branch.branch,
+                        section: s,
+                        controller: controller,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.fromLTRB(17, 12, 17, 14),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: c.withValues(alpha: .10))),
+              gradient: LinearGradient(
+                colors: [
+                  Colors.white.withValues(alpha: .65),
+                  c.withValues(alpha: .04),
+                ],
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onReview,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: branch.scanReviews.isNotEmpty
+                          ? Colors.white
+                          : Colors.black,
+                      backgroundColor: branch.scanReviews.isNotEmpty
+                          ? const Color(0xffb3261e)
+                          : Colors.white,
+                      side: BorderSide(color: c.withValues(alpha: .26)),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: Text(
+                      branch.scanReviews.isNotEmpty
+                          ? 'Review scan differences'
+                          : 'Review items',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                BranchExportButton(branch: branch, controller: controller),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionTile extends StatelessWidget {
+  final MonitorSection section;
+  final Widget disconnect;
+  const _SectionTile({required this.section, required this.disconnect});
+  @override
+  Widget build(BuildContext context) {
+    final c = section.completed
+        ? const Color(0xff218354)
+        : section.partial
+        ? const Color(0xffb77712)
+        : section.working
+        ? const Color(0xff286ed1)
+        : const Color(0xff788598);
+    return Container(
+      height: 192,
+      padding: const EdgeInsets.fromLTRB(11, 12, 11, 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white, Color.lerp(c, Colors.white, .95)!],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: c.withValues(alpha: .16)),
+        boxShadow: [
+          BoxShadow(
+            color: c.withValues(alpha: .045),
+            offset: const Offset(0, 3),
+            blurRadius: 5,
+          ),
+          const BoxShadow(
+            color: Colors.white,
+            offset: Offset(-1, -1),
+            blurRadius: 1,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                section.category == 'Medicine'
+                    ? Icons.medication_outlined
+                    : Icons.inventory_2_outlined,
+                size: 18,
+                color: c,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  section.category,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xff24324b),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${section.uploaded}',
+                style: TextStyle(
+                  fontSize: 23,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                  color: c,
+                ),
+              ),
+              Text(
+                ' / ${section.required}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  color: Color(0xff788598),
+                ),
+              ),
+              const Spacer(),
+              if (section.completed)
+                Icon(Icons.check_circle_rounded, size: 18, color: c),
+              if (section.working)
+                Tooltip(
+                  message: 'In progress',
+                  child: Icon(
+                    Icons.play_circle_outline_rounded,
+                    size: 18,
+                    color: const Color(0xff286ed1),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Text(
+            section.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: c,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${section.prepared} prepared',
+            style: const TextStyle(fontSize: 10, color: Color(0xff65758b)),
+          ),
+          const Spacer(),
+          Tooltip(
+            message: section.verificationLabel,
+            child: Text(
+              section.verificationLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: section.verificationNeedsReview
+                    ? const Color(0xffb3261e)
+                    : section.verificationExportAllowed
+                    ? const Color(0xff087e62)
+                    : const Color(0xff746396),
+              ),
+            ),
+          ),
+          if ((section.verification['verifier'] ?? '').toString().isNotEmpty)
+            Text(
+              'Scan: ${section.verification['verifier']}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: Colors.black),
+            ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              const Icon(
+                Icons.person_outline_rounded,
+                size: 13,
+                color: Color(0xff7e8ca0),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Tooltip(
+                  message: section.names.join(', '),
+                  child: Text(
+                    section.names.isEmpty
+                        ? 'No preparer yet'
+                        : section.names.join(', '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.black),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (section.offlineEnabled && section.connection == 'disconnected')
+            disconnect,
+          if (section.disconnected && !section.offlineEnabled) ...[
+            const SizedBox(height: 5),
+            const Tooltip(
+              message:
+                  'No heartbeat before the 120-second lease expired. Stock remains reserved.',
+              child: Text(
+                'Connection lost',
+                style: TextStyle(
+                  color: Color(0xffb3261e),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+          if (section.partial && section.connection == 'paused')
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'Paused',
+                style: TextStyle(fontSize: 10, color: Color(0xff697587)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class BranchExportButton extends StatefulWidget {
+  final MonitorBranch branch;
+  final PickingMonitorController controller;
+  const BranchExportButton({
+    super.key,
+    required this.branch,
+    required this.controller,
+  });
+  @override
+  State<BranchExportButton> createState() => _BranchExportButtonState();
+}
+
+class _BranchExportButtonState extends State<BranchExportButton> {
+  bool busy = false;
+  Future<void> export(String category) async {
+    if (busy) return;
+    setState(() => busy = true);
+    final branch = widget.branch.branch, date = widget.controller.date;
+    final branchDisplayName = widget.branch.displayName;
+    try {
+      final rows = await widget.controller.repository.export(
+        branch,
+        date,
+        category,
+      );
+      if (!mounted || widget.controller.date != date) return;
+      if (rows.isEmpty) {
+        pickingNotice(context, 'No positive prepared Qty to export.');
+        return;
+      }
+      final template = await rootBundle.load(
+        'assets/templates/TransferItemsPage.xlsx',
+      );
+      final bytes = PickingTransferWorkbook.encodeTemplate(
+        template.buffer.asUint8List(),
+        rows,
+      );
+      final name = branchDisplayName.replaceAll(
+        RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
+        '_',
+      );
+      final saved = await savePickingExcel(
+        bytes,
+        '$name ${category == 'Both' ? 'Medicine and General' : category}.xlsx',
+      );
+      if (mounted && saved) pickingNotice(context, 'Excel download started.');
+    } catch (e) {
+      if (mounted) pickingNotice(context, pickingError(e), error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    enabled: !busy,
+    tooltip: 'Export verified sections after Store review',
+    onSelected: export,
+    itemBuilder: (_) => ['Medicine', 'General', 'Both']
+        .map(
+          (s) => PopupMenuItem(
+            value: s,
+            enabled: widget.branch.canExport(s),
+            child: Text(s == 'Both' ? 'Medicine + General (one file)' : s),
+          ),
+        )
+        .toList(),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(
+        color: pickingPalette.accent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                color: Colors.white,
+                strokeWidth: 2,
+              ),
+            )
+          else
+            const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+          const SizedBox(width: 6),
+          const Text(
+            'Excel',
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+          const Icon(Icons.expand_more, color: Colors.white, size: 16),
+        ],
+      ),
+    ),
+  );
+}

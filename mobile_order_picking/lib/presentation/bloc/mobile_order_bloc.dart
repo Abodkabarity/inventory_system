@@ -1,8 +1,14 @@
+import '../../domain/offline_picking.dart';
+import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../domain/picking_live.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/date_utils_uae.dart';
+import '../../core/store_branch_identity_registry.dart';
 import '../../domain/entities.dart';
+import '../../domain/batch_pick.dart';
 import '../../domain/mobile_order_repository.dart';
 
 part 'mobile_order_event.dart';
@@ -10,9 +16,251 @@ part 'mobile_order_state.dart';
 
 class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   final MobileOrderRepository repository;
+  int _workspaceUpdates = 0;
+  int _restoreRequests = 0;
+  int _navigationEpoch = 0;
+  bool _foreground = true;
+  bool _opening = false;
+  bool _renewing = false;
+  bool _refreshing = false;
+  bool _refreshPending = false;
+  bool _closing = false;
+  DateTime? _liveDate;
+  StreamSubscription<PickingLiveUpdate>? _live;
+  Timer? _refreshTimer, _expiryRefresh, _heartbeat;
+
+  void _watch(DateTime date) {
+    if (_liveDate == date && _live != null) return;
+    _live?.cancel();
+    _liveDate = date;
+    _live = repository
+        .watchBranches(date)
+        .listen(
+          (update) {
+            if (!isClosed && _liveDate == date) {
+              add(LiveDirectoryUpdate(update));
+            }
+          },
+          onError: (Object _) {
+            if (!isClosed) {
+              add(
+                const LiveDirectoryUpdate(PickingLiveUpdate(connected: false)),
+              );
+            }
+          },
+        );
+  }
+
+  Future<String?> _leaveSection() async {
+    _navigationEpoch++;
+    _heartbeat?.cancel();
+    try {
+      await repository.releaseCategory();
+      return null;
+    } catch (_) {
+      return 'Could not confirm leaving this section. Reconnect and refresh. Your saved offline work is protected.';
+    }
+  }
+
+  Future<void> _presence(String? branch) async {
+    try {
+      await repository.setBranchPresence(branch, state.date, state.pickerName);
+    } catch (_) {
+      /* Reconnect publishes current presence. */
+    }
+  }
+
+  Future<void> _refreshDirectory(
+    DirectoryRefreshRequested event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    if (_closing || _liveDate == null) return;
+    if (_refreshing) {
+      _refreshPending = true;
+      return;
+    }
+    final date = state.date;
+    _refreshing = true;
+    try {
+      final branches = await repository.fetchBranchesForDate(date);
+      if (!_closing &&
+          !emit.isDone &&
+          state.date == date &&
+          state.status != MobileOrderStatus.unauthenticated) {
+        BranchOption? incoming;
+        for (final branch in branches) {
+          if (branch.name == state.selectedBranch) incoming = branch;
+        }
+        final completionChanged =
+            incoming != null &&
+            incoming.completionLabel.isNotEmpty &&
+            incoming.completionStatus !=
+                state.selectedBranchOption?.completionStatus;
+        emit(
+          state.copyWith(
+            branches: branches,
+            info: completionChanged
+                ? '${StoreBranchIdentityRegistry.displayName(incoming.name)} · ${incoming.completionLabel}'
+                : state.info,
+            selectedBranch:
+                state.status == MobileOrderStatus.branchSelection &&
+                    !branches.any((b) => b.name == state.selectedBranch)
+                ? ''
+                : state.selectedBranch,
+            error:
+                state.error.startsWith('No submitted branches found') &&
+                    branches.isNotEmpty
+                ? ''
+                : state.error,
+          ),
+        );
+      }
+    } catch (_) {
+      /* Preserve the current workspace; authoritative writes remain guarded. */
+    } finally {
+      _refreshing = false;
+      if (_refreshPending && !_closing && !isClosed) {
+        _refreshPending = false;
+        add(DirectoryRefreshRequested());
+      }
+    }
+  }
+
+  void _onLive(LiveDirectoryUpdate event, Emitter<MobileOrderState> emit) {
+    emit(
+      state.copyWith(
+        liveConnected: event.update.connected,
+        viewers: event.update.viewers,
+      ),
+    );
+    if (event.update.refresh) {
+      _refreshTimer?.cancel();
+      _refreshTimer = Timer(const Duration(milliseconds: 300), () {
+        if (!isClosed) add(DirectoryRefreshRequested());
+      });
+    }
+    if (event.update.viewers != null) {
+      // A single delayed resync handles an abandoned lease, without polling.
+      _expiryRefresh ??= Timer(const Duration(seconds: 125), () {
+        _expiryRefresh = null;
+        if (!isClosed) add(DirectoryRefreshRequested());
+      });
+    }
+  }
+
+  Future<void> _onHeartbeat(
+    CategoryHeartbeat event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    if (_renewing || !_foreground || state.categoryLease == null) return;
+    final id = state.categoryLease!.id;
+    _renewing = true;
+    try {
+      final lease = await repository.renewCategory();
+      if (state.categoryLease?.id == id) {
+        emit(state.copyWith(categoryLease: lease));
+      }
+    } catch (e) {
+      if (repository is OfflinePicking &&
+          (repository as OfflinePicking).offlineReady &&
+          e is! PostgrestException) {
+        return;
+      }
+      if (state.categoryLease?.id == id) {
+        final leaving = _leaveSection();
+        emit(
+          state.copyWith(
+            status: MobileOrderStatus.categorySelection,
+            clearCategory: true,
+            clearLease: true,
+            leaseLost: true,
+            error:
+                'Preparation connection changed. Reopen the section to continue.',
+            busyMessage: '',
+          ),
+        );
+        await leaving;
+      }
+    } finally {
+      _renewing = false;
+    }
+  }
+
+  Future<void> _onSuspended(
+    WorkspaceSuspended event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    if (!_foreground) return;
+    _foreground = false;
+    if (repository is OfflinePicking &&
+        (repository as OfflinePicking).offlineReady) {
+      return;
+    }
+    final hadSection =
+        state.categoryLease != null ||
+        state.status == MobileOrderStatus.picking;
+    final pending =
+        state.status == MobileOrderStatus.categorySelection &&
+        state.busyMessage.isNotEmpty;
+    if (state.status == MobileOrderStatus.unauthenticated ||
+        state.status == MobileOrderStatus.authenticating ||
+        state.status == MobileOrderStatus.booting) {
+      return;
+    }
+    final leaving = _leaveSection();
+    if (hadSection || pending) {
+      emit(
+        state.copyWith(
+          status: MobileOrderStatus.categorySelection,
+          clearCategory: true,
+          clearLease: true,
+          leaseLost: true,
+          busyMessage: '',
+          info: 'Work saved. Reopen a section to continue.',
+        ),
+      );
+    }
+    if (!hadSection && !pending && state.busyMessage.isNotEmpty) {
+      emit(state.copyWith(busyMessage: ''));
+    }
+    await _presence(null);
+    final error = await leaving;
+    if (error != null && !isClosed) emit(state.copyWith(error: error));
+  }
+
+  Future<void> _onResumed(
+    WorkspaceResumed event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    _foreground = true;
+    if (state.status == MobileOrderStatus.categorySelection) {
+      await _presence(state.selectedBranch);
+    }
+    if (_liveDate != null) add(DirectoryRefreshRequested());
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closing) return;
+    _closing = true;
+    _refreshTimer?.cancel();
+    _expiryRefresh?.cancel();
+    _heartbeat?.cancel();
+    if (state.categoryLease != null) {
+      await _leaveSection();
+      await _presence(null);
+    }
+    await _live?.cancel();
+    return super.close();
+  }
 
   MobileOrderBloc(this.repository) : super(MobileOrderState.initial()) {
     on<AppStarted>(_onStarted);
+    on<LiveDirectoryUpdate>(_onLive);
+    on<DirectoryRefreshRequested>(_refreshDirectory);
+    on<CategoryHeartbeat>(_onHeartbeat);
+    on<WorkspaceSuspended>(_onSuspended);
+    on<WorkspaceResumed>(_onResumed);
     on<LoginSubmitted>(_onLogin);
     on<LogoutRequested>(_onLogout);
     on<BranchesRequested>(_onBranches);
@@ -21,7 +269,37 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     on<OrderRequested>(_onOrderRequested);
     on<CategorySelected>(_onCategorySelected);
     on<BackToCategorySelection>(_onBackToCategorySelection);
-    on<PickConfirmed>(_onPickConfirmed);
+    on<BatchPicksRequested>(_onBatchPicksRequested);
+    on<BatchWorkspaceChanged>((event, emit) {
+      if (state.categoryLease?.id != event.workspace.categoryLease?.id ||
+          state.leaseLost ||
+          state.selectedBranch != event.workspace.selectedBranch ||
+          state.date != event.workspace.date ||
+          state.pickerName != event.workspace.pickerName ||
+          state.selectedCategory != event.workspace.selectedCategory) {
+        return;
+      }
+      final line = event.response.line;
+      if (line == null) return;
+      if ((state.batchPicks[line.itemCode]?.revision ?? -1) > line.revision) {
+        return;
+      }
+      _workspaceUpdates++;
+      final lines = {...state.batchPicks, line.itemCode: line};
+      emit(
+        state.copyWith(
+          batchPicks: lines,
+          picked: _confirmed(lines),
+          submittedCategories: line.uploaded
+              ? state.submittedCategories
+              : state.submittedCategories
+                    .where((c) => c != state.selectedCategory)
+                    .toSet(),
+          error: '',
+          info: '',
+        ),
+      );
+    });
     on<CategorySubmitted>(_onCategorySubmitted);
     on<MessageCleared>(_onMessageCleared);
   }
@@ -36,8 +314,58 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     }
 
     try {
+      if (repository is OfflinePicking) {
+        final saved = await (repository as OfflinePicking).resumeOffline();
+        if (saved != null) {
+          final lease = CategoryLease.fromJson(
+            Map<String, dynamic>.from(saved['lease'] as Map),
+          );
+          final items = List<Map<String, dynamic>>.from(
+            saved['items'] as List,
+          ).map(MobileOrderItem.fromJson).toList();
+          final lines = {
+            for (final j in saved['lines'] as List)
+              j['item_code'] as String: BatchPick.fromJson(
+                Map<String, dynamic>.from(j as Map),
+              ),
+          };
+          emit(
+            state.copyWith(
+              status: MobileOrderStatus.picking,
+              selectedBranch: lease.branch,
+              date: lease.date,
+              selectedCategory: lease.category,
+              pickerName: lease.pickerName,
+              categoryLease: lease,
+              items: items,
+              batchPicks: lines,
+              picked: _confirmed(lines),
+              leaseLost: saved['blocked'] == true,
+              error: saved['blocked'] == true
+                  ? 'This device was disconnected. Unsynced work is retained here for physical review.'
+                  : '',
+              info: 'Downloaded workspace. Upload requires internet.',
+            ),
+          );
+          _heartbeat = Timer.periodic(const Duration(seconds: 60), (_) {
+            if (!isClosed) add(CategoryHeartbeat());
+          });
+          return;
+        }
+      }
+    } catch (_) {
+      emit(
+        state.copyWith(
+          status: MobileOrderStatus.unauthenticated,
+          error:
+              'Could not read saved offline work. Keep this device data and contact Store before continuing.',
+        ),
+      );
+      return;
+    }
+    try {
       await repository.ensureAllowedUser();
-      add(BranchesRequested());
+      add(BranchesRequested(date: operationalDateUae()));
     } catch (e) {
       await repository.signOut();
       emit(
@@ -64,7 +392,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
 
     try {
       await repository.signIn(email: event.email, password: event.password);
-      add(BranchesRequested());
+      add(BranchesRequested(date: operationalDateUae()));
     } catch (e) {
       emit(
         state.copyWith(
@@ -80,6 +408,19 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     LogoutRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (state.busyMessage.isNotEmpty) return;
+    emit(
+      state.copyWith(
+        busyMessage: 'Signing out...',
+        clearLease: true,
+        leaseLost: true,
+      ),
+    );
+    await _leaveSection();
+    await _presence(null);
+    await _live?.cancel();
+    _live = null;
+    _liveDate = null;
     await repository.signOut();
     emit(
       MobileOrderState.initial().copyWith(
@@ -92,12 +433,26 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     BranchesRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
-    final requestDate = operationalDateUae();
+    if (state.busyMessage.isNotEmpty) return;
+    final requestDate = event.date ?? state.date;
+    emit(
+      state.copyWith(
+        busyMessage: 'Leaving branch...',
+        clearLease: true,
+        leaseLost: true,
+      ),
+    );
+    final leaveError = await _leaveSection();
+    await _presence(null);
+    _watch(requestDate);
+    final epoch = _navigationEpoch;
     emit(
       state.copyWith(
         status: MobileOrderStatus.branchSelection,
         date: requestDate,
         busyMessage: 'Loading submitted branches...',
+        clearLease: true,
+        leaseLost: false,
         error: '',
         info: '',
       ),
@@ -106,6 +461,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     try {
       final branches = await repository.fetchBranchesForDate(requestDate);
       final pickerNames = await repository.loadPickerNames(requestDate);
+      if (epoch != _navigationEpoch) return;
       emit(
         state.copyWith(
           status: MobileOrderStatus.branchSelection,
@@ -116,11 +472,12 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
           clearCategory: true,
           items: const [],
           picked: const {},
+          batchPicks: const {},
           submittedCategories: const {},
           busyMessage: '',
           error: branches.isEmpty
               ? 'No submitted branches found for ${ymd(requestDate)}.'
-              : '',
+              : leaveError ?? '',
         ),
       );
     } catch (e) {
@@ -135,11 +492,14 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   }
 
   void _onBranchSelected(BranchSelected event, Emitter<MobileOrderState> emit) {
+    if (state.busyMessage.isNotEmpty) return;
+    _navigationEpoch++;
     emit(
       state.copyWith(
         selectedBranch: event.branch,
         items: const [],
         picked: const {},
+        batchPicks: const {},
         submittedCategories: const {},
         clearCategory: true,
         error: '',
@@ -152,6 +512,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     PickerNameChanged event,
     Emitter<MobileOrderState> emit,
   ) {
+    if (state.busyMessage.isNotEmpty) return;
     emit(state.copyWith(pickerName: event.name, error: '', info: ''));
   }
 
@@ -159,6 +520,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     OrderRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (state.busyMessage.isNotEmpty) return;
     if (!state.canContinue) {
       emit(state.copyWith(error: 'Choose branch and write picker name first.'));
       return;
@@ -173,28 +535,36 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
       ),
     );
 
+    final epoch = _navigationEpoch;
+    final requested = state;
     try {
-      await repository.savePickerName(state.date, state.pickerName);
-      final pickerNames = await repository.loadPickerNames(state.date);
+      await repository.savePickerName(requested.date, requested.pickerName);
+      final pickerNames = await repository.loadPickerNames(requested.date);
+      if (epoch != _navigationEpoch || !_foreground || emit.isDone) return;
       final items = await repository.fetchBranchOrder(
-        branch: state.selectedBranch,
-        date: state.date,
+        branch: requested.selectedBranch,
+        date: requested.date,
       );
+      if (epoch != _navigationEpoch || !_foreground) return;
+      await _presence(state.selectedBranch);
+      if (epoch != _navigationEpoch || !_foreground || emit.isDone) return;
       emit(
         state.copyWith(
           status: MobileOrderStatus.categorySelection,
           pickerNames: pickerNames,
           items: items,
           picked: const {},
+          batchPicks: const {},
           submittedCategories: const {},
           clearCategory: true,
           busyMessage: '',
           error: items.isEmpty
-              ? 'No daily order rows found for this branch today.'
+              ? 'No prepared order items found for ${ymd(state.date)}. Refresh the branch.'
               : '',
         ),
       );
     } catch (e) {
+      if (epoch != _navigationEpoch || emit.isDone) return;
       emit(
         state.copyWith(
           status: MobileOrderStatus.branchSelection,
@@ -209,66 +579,148 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     CategorySelected event,
     Emitter<MobileOrderState> emit,
   ) async {
-    final picked = await repository.loadPicked(
-      branch: state.selectedBranch,
-      date: state.date,
-      category: event.category,
-    );
+    if (state.busyMessage.isNotEmpty || _opening || !_foreground) return;
+    _opening = true;
     emit(
       state.copyWith(
-        status: MobileOrderStatus.picking,
-        selectedCategory: event.category,
-        picked: picked,
-        busyMessage: '',
+        busyMessage: 'Loading server reservations...',
         error: '',
         info: '',
       ),
     );
+    final epoch = _navigationEpoch;
+    try {
+      final lease = await repository.acquireCategory(
+        branch: state.selectedBranch,
+        date: state.date,
+        category: event.category,
+        pickerName: state.pickerName,
+      );
+      if (epoch != _navigationEpoch || !_foreground) {
+        await repository.releaseCategory();
+        return;
+      }
+      if (repository is OfflinePicking) {
+        await (repository as OfflinePicking).prepareOffline(state.items);
+      }
+      final lines = await repository.loadBatchPicks(
+        branch: state.selectedBranch,
+        date: state.date,
+        category: event.category,
+        pickerName: state.pickerName,
+      );
+      if (epoch != _navigationEpoch || !_foreground) {
+        await repository.releaseCategory();
+        return;
+      }
+      _heartbeat?.cancel();
+      _heartbeat = Timer.periodic(const Duration(seconds: 60), (_) {
+        if (!isClosed) add(CategoryHeartbeat());
+      });
+      emit(
+        state.copyWith(
+          categoryLease: lease,
+          leaseLost: false,
+          status: MobileOrderStatus.picking,
+          selectedCategory: event.category,
+          batchPicks: lines,
+          picked: _confirmed(lines),
+          busyMessage: '',
+          error: '',
+          info: '',
+        ),
+      );
+    } catch (e) {
+      await repository.releaseCategory().catchError((Object _) {});
+      if (epoch == _navigationEpoch) {
+        emit(state.copyWith(busyMessage: '', error: _cleanError(e)));
+      }
+    } finally {
+      _opening = false;
+    }
   }
 
-  void _onBackToCategorySelection(
+  Map<String, PickedItem> _confirmed(Map<String, BatchPick> lines) => {
+    for (final line in lines.values.where((e) => e.confirmed))
+      line.itemCode: PickedItem(
+        itemCode: line.itemCode,
+        pickedQty: line.qty,
+        scannedBarcode: line.scannedBarcode,
+        pickedAt: nowUae(),
+      ),
+  };
+
+  Future<void> _onBatchPicksRequested(
+    BatchPicksRequested event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    if (state.busyMessage.isNotEmpty) return;
+    final requested = state;
+    final epoch = _navigationEpoch;
+    final requestId = ++_restoreRequests;
+    final updatesAtRequest = _workspaceUpdates;
+    final category = state.selectedCategory;
+    if (category == null) return;
+    try {
+      final lines = await repository.loadBatchPicks(
+        branch: state.selectedBranch,
+        date: state.date,
+        category: category,
+        pickerName: state.pickerName,
+      );
+      if (emit.isDone ||
+          _closing ||
+          epoch != _navigationEpoch ||
+          requestId != _restoreRequests ||
+          state.leaseLost ||
+          state.categoryLease?.id != requested.categoryLease?.id ||
+          _workspaceUpdates != updatesAtRequest ||
+          state.selectedBranch != requested.selectedBranch ||
+          state.date != requested.date ||
+          state.pickerName != requested.pickerName ||
+          state.selectedCategory != category) {
+        return;
+      }
+      emit(
+        state.copyWith(
+          batchPicks: lines,
+          picked: _confirmed(lines),
+          error: '',
+          info: '',
+        ),
+      );
+    } catch (e) {
+      if (emit.isDone ||
+          _closing ||
+          epoch != _navigationEpoch ||
+          requestId != _restoreRequests ||
+          state.categoryLease?.id != requested.categoryLease?.id) {
+        return;
+      }
+      emit(state.copyWith(error: _cleanError(e)));
+    }
+  }
+
+  Future<void> _onBackToCategorySelection(
     BackToCategorySelection event,
     Emitter<MobileOrderState> emit,
-  ) {
+  ) async {
+    if (state.busyMessage.isNotEmpty) return;
+    final leaving = _leaveSection();
     emit(
       state.copyWith(
         status: MobileOrderStatus.categorySelection,
         clearCategory: true,
-        busyMessage: '',
+        clearLease: true,
+        leaseLost: false,
+        busyMessage: 'Saving and leaving section...',
         error: '',
         info: '',
       ),
     );
-  }
-
-  Future<void> _onPickConfirmed(
-    PickConfirmed event,
-    Emitter<MobileOrderState> emit,
-  ) async {
-    final next = Map<String, PickedItem>.from(state.picked);
-    next[event.item.itemCode] = PickedItem(
-      itemCode: event.item.itemCode,
-      pickedQty: event.qty,
-      scannedBarcode: event.scannedBarcode,
-      pickedAt: nowUae(),
-    );
-    emit(
-      state.copyWith(
-        picked: next,
-        error: '',
-        info: '${event.item.itemName} confirmed locally.',
-      ),
-    );
-
-    final category = state.selectedCategory;
-    if (category != null) {
-      await repository.savePicked(
-        branch: state.selectedBranch,
-        date: state.date,
-        category: category,
-        picked: next,
-      );
-    }
+    final error = await leaving;
+    emit(state.copyWith(busyMessage: '', error: error ?? ''));
+    add(DirectoryRefreshRequested());
   }
 
   Future<void> _onCategorySubmitted(
@@ -276,7 +728,12 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     Emitter<MobileOrderState> emit,
   ) async {
     final category = state.selectedCategory;
-    if (category == null || state.visibleItems.isEmpty) return;
+    if (category == null ||
+        state.leaseLost ||
+        state.visibleItems.isEmpty ||
+        state.busyMessage.isNotEmpty) {
+      return;
+    }
     final visiblePicked = {
       for (final item in state.visibleItems)
         if (state.picked.containsKey(item.itemCode))
@@ -285,7 +742,8 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     if (visiblePicked.isEmpty) {
       emit(
         state.copyWith(
-          error: 'Scan at least one item before uploading this section.',
+          error:
+              'Complete at least one item or mark it not found before uploading.',
         ),
       );
       return;
@@ -300,6 +758,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
       ),
     );
 
+    final epoch = _navigationEpoch;
     try {
       await repository.submitPickedItems(
         branch: state.selectedBranch,
@@ -309,15 +768,52 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         items: state.visibleItems,
         picked: visiblePicked,
       );
+      if (epoch != _navigationEpoch) return;
+      final lines = await repository.loadBatchPicks(
+        branch: state.selectedBranch,
+        date: state.date,
+        category: category,
+        pickerName: state.pickerName,
+      );
+      if (epoch != _navigationEpoch) return;
+      var branches = state.branches;
+      try {
+        branches = await repository.fetchBranchesForDate(state.date);
+      } catch (_) {
+        /* Uploads are saved; Realtime/reconnect will refresh completion metadata. */
+      }
+      if (epoch != _navigationEpoch) return;
+      BranchOption? branch;
+      for (final row in branches) {
+        if (row.name == state.selectedBranch) branch = row;
+      }
+      final allUploaded = state.visibleItems.every(
+        (item) => lines[item.itemCode]?.uploaded == true,
+      );
+      final displayBranch = StoreBranchIdentityRegistry.displayName(
+        state.selectedBranch,
+      );
+      final message = branch?.completionLabel.isNotEmpty == true
+          ? '$displayBranch · ${branch!.completionLabel}'
+          : allUploaded
+          ? '$displayBranch · ${category.label} uploaded completely.'
+          : 'Completed items uploaded. Continue the remaining items.';
       emit(
         state.copyWith(
           status: MobileOrderStatus.picking,
+          branches: branches,
+          submittedCategories: {
+            ...state.submittedCategories,
+            if (allUploaded) category,
+          },
+          batchPicks: lines,
+          picked: _confirmed(lines),
           busyMessage: '',
-          info:
-              '${visiblePicked.length} scanned item(s) uploaded. You can update and submit again anytime.',
+          info: message,
         ),
       );
     } catch (e) {
+      if (epoch != _navigationEpoch) return;
       emit(
         state.copyWith(
           status: MobileOrderStatus.picking,
@@ -329,7 +825,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   }
 
   void _onMessageCleared(MessageCleared event, Emitter<MobileOrderState> emit) {
-    emit(state.copyWith(error: '', info: '', busyMessage: ''));
+    emit(state.copyWith(error: '', info: ''));
   }
 
   String _cleanError(Object error) {

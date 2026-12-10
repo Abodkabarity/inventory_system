@@ -1,5 +1,34 @@
 # Project instructions
 
+## Picking and verification publication — authorized 2026-12-10
+
+- User explicitly requested uploading the completed picking/scanning changes to
+  Git master. This release includes mobile_order_picking 1.0.6+7 source/assets,
+  shared picking_verification, Store Preparation monitor and Verification Scanning,
+  their original ERP template, tests, installed migration history and feature docs.
+- Preserve scan-first preparation, blank first Qty, editable rescanned totals,
+  zero as Not found, green five-second save feedback, durable offline budgets and
+  account/device/claim fencing. Reductions/scan issues retain the same branch's
+  batches; exact frozen opening/upload/approval receipts must survive lost replies.
+- Blind verification currently starts after the section is fully uploaded. The
+  proposed independent/pre-upload parallel scanner was discussed only and is NOT
+  implemented by this publication. Keep required quantities hidden, independent
+  verifier names, exclusive verification claims, comparison/Store review and server
+  export gates. Mobile Transfer Excel is removed; Store exports preserve the exact
+  ERP template, positive Qty only and approved verification for every section.
+- Work cycles remain server-derived 9 PM to 9 PM UAE with closing-day order keys.
+  Background reservations, report publication and existing pin/Transfer guards
+  are already installed. Publishing their migration files must not rerun them or
+  change real orders/allocations, Submit hooks, worker schedules or report imports.
+- Built from clean origin/master 410bb018f5749f872d93fd4d4b3b34d8d72372ce.
+  Preserve all remote protected feature files byte-for-byte. Unrelated local work,
+  Recall, Online Overview previews, workflow changes, automation scheduler, secrets,
+  demos, raw reports, APKs and outputs are excluded. No force push or hook bypass.
+- Validation: 85 mobile tests; 33 Store tests plus the optional isolated export
+  fixture check; focused analysis and Flutter JavaScript Release build. Synthetic
+  test outputs are not committed. No new APK is required by this Git-only request.
+
+
 ## STK Ledger and Near Expiry reopening — approved web release 2026-12-08
 
 - User requested publishing both reviewed updates. Use the clean

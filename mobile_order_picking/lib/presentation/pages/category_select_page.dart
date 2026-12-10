@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/app_theme.dart';
+import '../../core/store_branch_identity_registry.dart';
 import '../../domain/entities.dart';
+import '../../domain/picking_live.dart';
 import '../bloc/mobile_order_bloc.dart';
 import '../widgets/brand_header.dart';
+import '../widgets/live_work_badge.dart';
+import '../widgets/reservation_badge.dart';
 
 class CategorySelectPage extends StatelessWidget {
   const CategorySelectPage({super.key});
@@ -34,22 +38,63 @@ class CategorySelectPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             children: [
               BrandHeader(
-                title: state.selectedBranch,
+                title: StoreBranchIdentityRegistry.displayName(
+                  state.selectedBranch,
+                ),
                 subtitle: 'Prepared by ${state.pickerName}',
               ),
+              if (state.liveConnected == false)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: LiveWorkBadge(text: "Reconnecting…", active: false),
+                ),
+              if (state.selectedBranchOption?.completionLabel.isNotEmpty ==
+                  true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: LiveWorkBadge(
+                    text: state.selectedBranchOption!.completionLabel,
+                    completed: !state.selectedBranchOption!.partiallyCompleted,
+                    partial: state.selectedBranchOption!.partiallyCompleted,
+                  ),
+                ),
               const SizedBox(height: 22),
-              _SummaryCard(total: state.items.length),
+              _SummaryCard(
+                total: state.items.length,
+                completed: state.selectedBranchOption?.fullyCompleted == true,
+              ),
               const SizedBox(height: 18),
               _CategoryCard(
+                reservedPicker:
+                    state.workStatus(PickCategory.medicine)?.reservedOffline ==
+                        true
+                    ? state.workStatus(PickCategory.medicine)!.pickerName
+                    : null,
+                workingPicker:
+                    state.workStatus(PickCategory.medicine)?.inProcess == true
+                    ? state.workStatus(PickCategory.medicine)!.pickerName
+                    : null,
+                partial:
+                    state
+                        .workStatus(PickCategory.medicine)
+                        ?.partiallyCompleted ==
+                    true,
                 title: 'Medicine',
                 subtitle: 'Items sorted by classification, supplier, then name',
                 count: medicine,
-                submitted: state.submittedCategories.contains(
-                  PickCategory.medicine,
-                ),
+                reservation:
+                    state.workStatus(PickCategory.medicine)?.reservation ??
+                    ReservationReadiness.unknown,
+                submitted: state.isCategoryCompleted(PickCategory.medicine),
                 color: AppTheme.deepBlue,
                 icon: Icons.medication_liquid,
-                onTap: medicine == 0
+                onTap:
+                    medicine == 0 ||
+                        (state
+                                .workStatus(PickCategory.medicine)
+                                ?.reservation
+                                .blocksDownload ??
+                            false)
                     ? null
                     : () => context.read<MobileOrderBloc>().add(
                         const CategorySelected(PickCategory.medicine),
@@ -57,15 +102,36 @@ class CategorySelectPage extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               _CategoryCard(
+                reservedPicker:
+                    state.workStatus(PickCategory.general)?.reservedOffline ==
+                        true
+                    ? state.workStatus(PickCategory.general)!.pickerName
+                    : null,
+                workingPicker:
+                    state.workStatus(PickCategory.general)?.inProcess == true
+                    ? state.workStatus(PickCategory.general)!.pickerName
+                    : null,
+                partial:
+                    state
+                        .workStatus(PickCategory.general)
+                        ?.partiallyCompleted ==
+                    true,
                 title: 'General',
                 subtitle: 'Items sorted by category, supplier, then name',
                 count: general,
-                submitted: state.submittedCategories.contains(
-                  PickCategory.general,
-                ),
+                reservation:
+                    state.workStatus(PickCategory.general)?.reservation ??
+                    ReservationReadiness.unknown,
+                submitted: state.isCategoryCompleted(PickCategory.general),
                 color: AppTheme.orange,
                 icon: Icons.inventory_2_outlined,
-                onTap: general == 0
+                onTap:
+                    general == 0 ||
+                        (state
+                                .workStatus(PickCategory.general)
+                                ?.reservation
+                                .blocksDownload ??
+                            false)
                     ? null
                     : () => context.read<MobileOrderBloc>().add(
                         const CategorySelected(PickCategory.general),
@@ -81,8 +147,9 @@ class CategorySelectPage extends StatelessWidget {
 
 class _SummaryCard extends StatelessWidget {
   final int total;
+  final bool completed;
 
-  const _SummaryCard({required this.total});
+  const _SummaryCard({required this.total, this.completed = false});
 
   @override
   Widget build(BuildContext context) {
@@ -102,7 +169,9 @@ class _SummaryCard extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              '$total item(s) ready for picking',
+              completed
+                  ? '$total item(s) completed'
+                  : '$total item(s) in this order',
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 20,
@@ -118,18 +187,26 @@ class _SummaryCard extends StatelessWidget {
 
 class _CategoryCard extends StatelessWidget {
   final String title;
+  final String? workingPicker;
+  final String? reservedPicker;
   final String subtitle;
   final int count;
   final bool submitted;
+  final bool partial;
+  final ReservationReadiness reservation;
   final Color color;
   final IconData icon;
   final VoidCallback? onTap;
 
   const _CategoryCard({
     required this.title,
+    this.workingPicker,
+    this.reservedPicker,
     required this.subtitle,
     required this.count,
     required this.submitted,
+    this.partial = false,
+    this.reservation = ReservationReadiness.unknown,
     required this.color,
     required this.icon,
     required this.onTap,
@@ -178,6 +255,33 @@ class _CategoryCard extends StatelessWidget {
                       fontWeight: FontWeight.w900,
                     ),
                   ),
+                  if (partial) ...[
+                    const SizedBox(height: 6),
+                    LiveWorkBadge(text: 'Partial $title', partial: true),
+                  ],
+                  if (!submitted &&
+                      count > 0 &&
+                      reservation != ReservationReadiness.unknown) ...[
+                    const SizedBox(height: 8),
+                    ReservationBadge(readiness: reservation),
+                  ],
+                  if (workingPicker != null) ...[
+                    const SizedBox(height: 8),
+                    LiveWorkBadge(text: 'In progress', detail: workingPicker!),
+                  ],
+                  if (reservedPicker != null) ...[
+                    const SizedBox(height: 8),
+                    LiveWorkBadge(
+                      text: 'Reserved offline',
+                      detail: reservedPicker!,
+                      active: false,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Resume on the original device. Ask Store to hand over to another device.',
+                      style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                    ),
+                  ],
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
@@ -206,7 +310,7 @@ class _CategoryCard extends StatelessWidget {
                     const SizedBox(width: 6),
                   ],
                   Text(
-                    submitted ? 'Sent' : '$count',
+                    submitted ? 'Completed' : '$count',
                     style: TextStyle(
                       color: submitted ? AppTheme.mint : color,
                       fontSize: submitted ? 15 : 20,

@@ -19,10 +19,44 @@ class MobileOrderState extends Equatable {
   final List<MobileOrderItem> items;
   final PickCategory? selectedCategory;
   final Map<String, PickedItem> picked;
+  final Map<String, BatchPick> batchPicks;
   final Set<PickCategory> submittedCategories;
   final String busyMessage;
   final String error;
   final String info;
+  final CategoryLease? categoryLease;
+  final bool leaseLost;
+  final bool? liveConnected;
+  final Map<String, List<String>> viewers;
+
+  List<String> processingPickers(String branch) =>
+      branches.any((b) => b.name == branch && b.fullyCompleted)
+            ? []
+            : {
+                ...?viewers[branch],
+                for (final b in branches.where((b) => b.name == branch))
+                  ...b.processingPickers,
+              }.toList()
+        ..sort();
+
+  BranchOption? get selectedBranchOption {
+    for (final branch in branches) {
+      if (branch.name == selectedBranch) return branch;
+    }
+    return null;
+  }
+
+  bool isCategoryCompleted(PickCategory category) =>
+      workStatus(category)?.completed == true;
+
+  CategoryWorkStatus? workStatus(PickCategory category) {
+    for (final b in branches.where((b) => b.name == selectedBranch)) {
+      for (final c in b.categories) {
+        if (c.category == category.label) return c;
+      }
+    }
+    return null;
+  }
 
   const MobileOrderState({
     required this.status,
@@ -34,10 +68,15 @@ class MobileOrderState extends Equatable {
     required this.items,
     required this.selectedCategory,
     required this.picked,
+    this.batchPicks = const {},
     required this.submittedCategories,
     required this.busyMessage,
     required this.error,
     required this.info,
+    this.categoryLease,
+    this.leaseLost = false,
+    this.liveConnected,
+    this.viewers = const {},
   });
 
   factory MobileOrderState.initial() {
@@ -61,7 +100,27 @@ class MobileOrderState extends Equatable {
   List<MobileOrderItem> get visibleItems {
     final category = selectedCategory;
     if (category == null) return const [];
-    return items.where((e) => e.pickCategory == category).toList();
+    final rows = items.where((e) => e.pickCategory == category).toList();
+    final original = {
+      for (var i = 0; i < rows.length; i++) rows[i].itemCode: i,
+    };
+    rows.sort((a, b) {
+      final left = batchPicks[a.itemCode];
+      final right = batchPicks[b.itemCode];
+      final leftDone = left?.confirmed == true;
+      final rightDone = right?.confirmed == true;
+      if (leftDone != rightDone) return leftDone ? 1 : -1;
+      if (leftDone && rightDone) {
+        final dateOrder =
+            (left!.handledAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                .compareTo(
+                  right!.handledAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+                );
+        if (dateOrder != 0) return dateOrder;
+      }
+      return original[a.itemCode]!.compareTo(original[b.itemCode]!);
+    });
+    return rows;
   }
 
   int countFor(PickCategory category) {
@@ -102,10 +161,16 @@ class MobileOrderState extends Equatable {
     PickCategory? selectedCategory,
     bool clearCategory = false,
     Map<String, PickedItem>? picked,
+    Map<String, BatchPick>? batchPicks,
     Set<PickCategory>? submittedCategories,
     String? busyMessage,
     String? error,
     String? info,
+    CategoryLease? categoryLease,
+    bool clearLease = false,
+    bool? leaseLost,
+    bool? liveConnected,
+    Map<String, List<String>>? viewers,
   }) {
     return MobileOrderState(
       status: status ?? this.status,
@@ -119,10 +184,15 @@ class MobileOrderState extends Equatable {
           ? null
           : selectedCategory ?? this.selectedCategory,
       picked: picked ?? this.picked,
+      batchPicks: batchPicks ?? this.batchPicks,
       submittedCategories: submittedCategories ?? this.submittedCategories,
       busyMessage: busyMessage ?? this.busyMessage,
       error: error ?? this.error,
       info: info ?? this.info,
+      categoryLease: clearLease ? null : categoryLease ?? this.categoryLease,
+      leaseLost: leaseLost ?? this.leaseLost,
+      liveConnected: liveConnected ?? this.liveConnected,
+      viewers: viewers ?? this.viewers,
     );
   }
 
@@ -137,9 +207,14 @@ class MobileOrderState extends Equatable {
     items,
     selectedCategory,
     picked,
+    batchPicks,
     submittedCategories,
     busyMessage,
     error,
     info,
+    categoryLease,
+    leaseLost,
+    liveConnected,
+    viewers,
   ];
 }

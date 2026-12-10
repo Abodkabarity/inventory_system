@@ -1,0 +1,240 @@
+import '../../../core/utils/store_branch_identity_registry.dart';
+
+enum PreparationStatus {
+  completed,
+  partial,
+  working,
+  paused,
+  openedOnly,
+  notStarted,
+}
+
+class MonitorSection {
+  final Map<String, dynamic> verification;
+  final String category, picker, connection;
+  final bool offlineEnabled;
+  final int offlineGeneration;
+  final int required, prepared, uploaded, missing, unreadable, short, revision;
+  final bool started, workStarted;
+  final List<String> preparers;
+  final DateTime? leaseUntil, lastSeen, lastActivity;
+  const MonitorSection({
+    this.verification = const {},
+    required this.category,
+    this.offlineEnabled = false,
+    this.offlineGeneration = 0,
+    this.picker = '',
+    this.connection = 'not_started',
+    this.required = 0,
+    this.prepared = 0,
+    this.uploaded = 0,
+    this.missing = 0,
+    this.unreadable = 0,
+    this.short = 0,
+    this.revision = 0,
+    this.started = false,
+    bool? workStarted,
+    this.preparers = const [],
+    this.leaseUntil,
+    this.lastSeen,
+    this.lastActivity,
+  }) : workStarted = workStarted ?? (prepared > 0 || uploaded > 0);
+  factory MonitorSection.fromJson(Map<String, dynamic> j) => MonitorSection(
+    verification: Map<String, dynamic>.from(j['verification'] as Map? ?? {}),
+    category: j['category'] as String,
+    offlineEnabled: j['offline_enabled'] == true,
+    offlineGeneration: (j['offline_generation'] as num?)?.toInt() ?? 0,
+    picker: j['picker'] as String? ?? '',
+    connection: j['connection'] as String? ?? 'not_started',
+    required: (j['required'] as num).toInt(),
+    prepared: (j['prepared'] as num).toInt(),
+    uploaded: (j['uploaded'] as num).toInt(),
+    missing: (j['not_found'] as num).toInt(),
+    unreadable: (j['unreadable'] as num).toInt(),
+    short: (j['short'] as num).toInt(),
+    revision: (j['revision'] as num).toInt(),
+    started: j['started'] == true,
+    workStarted: j['work_started'] as bool?,
+    preparers: List<String>.from(j['preparers'] as List),
+    leaseUntil: DateTime.tryParse('${j['lease_until']}'),
+    lastSeen: DateTime.tryParse('${j['last_seen']}'),
+    lastActivity: DateTime.tryParse('${j['last_activity']}'),
+  );
+  bool get completed => required > 0 && uploaded == required;
+  bool get verificationExportAllowed =>
+      completed && verification['export_allowed'] == true;
+  bool get verificationNeedsReview =>
+      completed &&
+      !verificationExportAllowed &&
+      (verification['phase'] == 'completed' ||
+          verification['phase'] == 'stale');
+  String get verificationLabel => !completed
+      ? 'Awaiting preparation'
+      : verification['phase'] == 'working'
+      ? 'Verification in progress'
+      : verification['phase'] == 'stale'
+      ? 'Verification needs review'
+      : verification['phase'] == 'completed'
+      ? (verificationExportAllowed
+            ? 'Verified · Export ready'
+            : 'Count differences · Review')
+      : 'Ready for verification';
+  bool get partial => uploaded > 0 && !completed;
+  bool get working => connection == 'working' && !completed;
+  bool get disconnected => connection == 'disconnected' && !completed;
+  String get label => required == 0
+      ? 'No items'
+      : completed
+      ? 'Completed'
+      : partial
+      ? 'Partial $category'
+      : working
+      ? 'In progress'
+      : workStarted
+      ? 'Paused'
+      : started
+      ? 'Opened only'
+      : 'Not started';
+  List<String> get names =>
+      {if (picker.isNotEmpty) picker, ...preparers}.toList();
+}
+
+class MonitorBranch {
+  final String branch;
+  final List<MonitorSection> sections;
+  const MonitorBranch(this.branch, this.sections);
+  factory MonitorBranch.fromJson(Map<String, dynamic> j) => MonitorBranch(
+    j['branch'] as String,
+    (j['sections'] as List)
+        .map(
+          (x) => MonitorSection.fromJson(Map<String, dynamic>.from(x as Map)),
+        )
+        .toList(),
+  );
+  String get displayName => StoreBranchIdentityRegistry.displayName(branch);
+  Iterable<MonitorSection> get nonempty =>
+      sections.where((s) => s.required > 0);
+  Iterable<MonitorSection> get scanReviews =>
+      sections.where((s) => s.verificationNeedsReview);
+  bool get scanningCompleted =>
+      required > 0 &&
+      nonempty.every(
+        (s) => s.completed && s.verification['phase'] == 'completed',
+      );
+  int get required => sections.fold(0, (v, s) => v + s.required);
+  int get uploaded => sections.fold(0, (v, s) => v + s.uploaded);
+  int get issues =>
+      sections.fold(0, (v, s) => v + s.missing + s.unreadable + s.short);
+  bool get disconnected => sections.any((s) => s.disconnected);
+  PreparationStatus get status =>
+      required > 0 && nonempty.every((s) => s.completed)
+      ? PreparationStatus.completed
+      : uploaded > 0
+      ? PreparationStatus.partial
+      : sections.any((s) => s.working)
+      ? PreparationStatus.working
+      : sections.any((s) => s.workStarted)
+      ? PreparationStatus.paused
+      : sections.any((s) => s.started)
+      ? PreparationStatus.openedOnly
+      : PreparationStatus.notStarted;
+  bool canExport(String category) => category == 'Both'
+      ? required > 0 && nonempty.every((s) => s.verificationExportAllowed)
+      : sections.any(
+          (s) => s.category == category && s.verificationExportAllowed,
+        );
+  String get signature =>
+      sections.map((s) => '${s.category}:${s.revision}').join('|');
+}
+
+class MonitorSnapshot {
+  final DateTime serverTime;
+  final List<MonitorBranch> branches;
+  const MonitorSnapshot(this.serverTime, this.branches);
+}
+
+class MonitorItem {
+  Map<String, dynamic> toJson() => {
+    'item_code': code,
+    'description': name,
+    'category': category,
+    'supplier': supplier,
+    'status': status,
+    'prepared_by': preparedBy,
+    'corrected_by': correctedBy,
+    'line_id': lineId,
+    'revision': revision,
+    'expected_qty': expected,
+    'qty': qty,
+    'uploaded': uploaded,
+    'not_found': missing,
+    'barcode_unreadable': unreadable,
+    'editable': editable,
+    'source_changed': sourceChanged,
+    'batches': batches,
+  };
+  final String code, name, category, supplier, status, preparedBy, correctedBy;
+  final String? lineId;
+  final int revision;
+  final num expected, qty;
+  final bool uploaded, missing, unreadable, editable, sourceChanged;
+  final List<Map<String, dynamic>> batches;
+  const MonitorItem({
+    required this.code,
+    required this.name,
+    required this.category,
+    this.supplier = '',
+    this.status = 'waiting',
+    this.preparedBy = '',
+    this.correctedBy = '',
+    this.lineId,
+    this.revision = 0,
+    required this.expected,
+    this.qty = 0,
+    this.uploaded = false,
+    this.missing = false,
+    this.unreadable = false,
+    this.editable = false,
+    this.sourceChanged = false,
+    this.batches = const [],
+  });
+  factory MonitorItem.fromJson(Map<String, dynamic> j) => MonitorItem(
+    code: j['item_code'] as String,
+    name: j['description'] as String,
+    category: j['category'] as String,
+    supplier: j['supplier'] as String? ?? '',
+    status: j['status'] as String,
+    preparedBy: j['prepared_by'] as String? ?? '',
+    correctedBy: j['corrected_by'] as String? ?? '',
+    lineId: j['line_id'] as String?,
+    revision: (j['revision'] as num?)?.toInt() ?? 0,
+    expected: j['expected_qty'] as num,
+    qty: j['qty'] as num,
+    uploaded: j['uploaded'] == true,
+    missing: j['not_found'] == true,
+    unreadable: j['barcode_unreadable'] == true,
+    editable: j['editable'] == true,
+    sourceChanged: j['source_changed'] == true,
+    batches: List<Map<String, dynamic>>.from(j['batches'] as List),
+  );
+  bool get needsReview => uploaded && (missing || unreadable || qty < expected);
+  String get outcome => sourceChanged
+      ? 'Order changed'
+      : missing
+      ? 'Not found'
+      : unreadable
+      ? 'Barcode unreadable'
+      : uploaded
+      ? (qty >= expected ? 'Full Qty' : 'Short Qty')
+      : status == 'confirmed'
+      ? 'Ready to upload'
+      : status == 'reserved'
+      ? 'Being prepared'
+      : 'Not started';
+}
+
+class MonitorSignal {
+  final bool refresh;
+  final bool? connected;
+  const MonitorSignal({this.refresh = false, this.connected});
+}

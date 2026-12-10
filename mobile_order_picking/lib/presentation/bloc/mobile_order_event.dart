@@ -21,7 +21,12 @@ class LoginSubmitted extends MobileOrderEvent {
 
 class LogoutRequested extends MobileOrderEvent {}
 
-class BranchesRequested extends MobileOrderEvent {}
+class BranchesRequested extends MobileOrderEvent {
+  final DateTime? date;
+  const BranchesRequested({this.date});
+  @override
+  List<Object?> get props => [date];
+}
 
 class BranchSelected extends MobileOrderEvent {
   final String branch;
@@ -54,21 +59,37 @@ class CategorySelected extends MobileOrderEvent {
 
 class BackToCategorySelection extends MobileOrderEvent {}
 
-class PickConfirmed extends MobileOrderEvent {
-  final MobileOrderItem item;
-  final num qty;
-  final String scannedBarcode;
+class BatchPicksRequested extends MobileOrderEvent {}
 
-  const PickConfirmed({
-    required this.item,
-    required this.qty,
-    required this.scannedBarcode,
-  });
-
+class BatchWorkspaceChanged extends MobileOrderEvent {
+  final MobileOrderState workspace;
+  final BatchWorkspace response;
+  const BatchWorkspaceChanged(this.workspace, this.response);
   @override
-  List<Object?> get props => [item, qty, scannedBarcode];
+  List<Object?> get props => [
+    workspace.selectedBranch,
+    workspace.date,
+    workspace.pickerName,
+    workspace.selectedCategory,
+    response,
+  ];
 }
 
 class CategorySubmitted extends MobileOrderEvent {}
 
 class MessageCleared extends MobileOrderEvent {}
+
+class LiveDirectoryUpdate extends MobileOrderEvent {
+  final PickingLiveUpdate update;
+  const LiveDirectoryUpdate(this.update);
+  @override
+  List<Object?> get props => [update];
+}
+
+class DirectoryRefreshRequested extends MobileOrderEvent {}
+
+class CategoryHeartbeat extends MobileOrderEvent {}
+
+class WorkspaceSuspended extends MobileOrderEvent {}
+
+class WorkspaceResumed extends MobileOrderEvent {}
