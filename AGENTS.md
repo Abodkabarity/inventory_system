@@ -1,5 +1,24 @@
 # Project instructions
 
+## Submit legacy-trigger repair — installed 2026-12-11
+
+- The atomic Submit rollout exposed inherited empty-search-path failures in three
+  legacy invoker functions. Installed `20261211173749_submit_legacy_trigger_search_path.sql`:
+  pin sync_order_edit_to_daily_order, check_max_limit and
+  sync_product_movement_for_branch to pg_catalog, public, pg_temp. Keep public
+  non-writable by client roles. Definer RPCs retain empty paths/explicit references.
+- Exactly three configurations changed; bodies/owners/grants, all triggers and
+  4,055 other function definitions stayed unchanged. Activation wrote zero
+  business rows and matched historical hashes. No real Submit/Reset/test order.
+- SQL tests must retain actual legacy unqualified references, not replace them
+  with fully qualified fakes. Expanded runner clones ten live function bodies
+  into disposable schemas and passes 18 groups, including three pre-repair
+  failures, movement/Max/monitor/completion/queue/cache, rollback, shadowing,
+  concurrent Submit and 4,001 edits. All 14 client tests pass, including recovery
+  after 42P01 with the original pending UUID/payload. No runtime UI change needed.
+- See docs/order_submit_trigger_repair_20261211.md and local evidence under
+  outputs/order_submit_error_20261211/. Never replay old drafts or test real orders.
+
 ## Authorized atomic Submit rollout — 2026-12-11
 
 - User authorized backend activation plus compatible web publication, with no old

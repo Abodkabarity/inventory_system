@@ -3,15 +3,18 @@ import sys, os, uuid, json, threading, time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import psycopg
+from order_submission_trigger_fixture import install,assert_isolated
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE='order_submit_test_'+uuid.uuid4().hex[:12]
 PRIVATE=SOURCE+'_private'
 ACTOR=str(uuid.uuid4());OTHER=str(uuid.uuid4())
 MIGRATION=ROOT/'supabase/migrations/20261211134413_order_draft_atomic_submission.sql'
+REPAIR=ROOT/'supabase/migrations/20261211173749_submit_legacy_trigger_search_path.sql'
 OUT=ROOT/'outputs/order_draft_submission_fix_20261211'
-OUT.mkdir(exist_ok=True)
+OUT.mkdir(parents=True,exist_ok=True)
 checks=[]
+trigger_evidence=[]
 def connect():
  host=os.environ['SUPABASE_DB_HOST'];user=os.environ['SUPABASE_DB_USER']
  if 'rzvxjkbraufqbfhvftcy' not in host and 'rzvxjkbraufqbfhvftcy' not in user:
@@ -41,7 +44,7 @@ def fixture(c,branch,codes=('ZERO','MORE')):
  for code in codes:
   c.execute(f"insert into {SOURCE}.daily_order values(%s,%s,%s,'1',1,10) on conflict do nothing",(DAY,branch,code))
 def digest(c):
- return c.execute(f"select jsonb_build_object('edits',(select jsonb_agg(e order by item_code) from {SOURCE}.order_edits e),'source',(select jsonb_agg(d order by branch,item_code) from {SOURCE}.daily_order d),'submissions',(select jsonb_agg(s order by branch_name) from {SOURCE}.order_submissions s),'max',(select jsonb_agg(m order by item_code) from {SOURCE}.max_adj m),'drafts',(select jsonb_agg(d order by id) from {SOURCE}.order_edits_draft d),'receipts',(select count(*) from {PRIVATE}.receipts))").fetchone()[0]
+ return c.execute(f"select jsonb_build_object('edits',(select jsonb_agg(e order by item_code) from {SOURCE}.order_edits e),'source',(select jsonb_agg(d order by branch,item_code) from {SOURCE}.daily_order d),'submissions',(select jsonb_agg(s order by branch_name) from {SOURCE}.order_submissions s),'max',(select jsonb_agg(m order by item_code) from {SOURCE}.max_adj m),'drafts',(select jsonb_agg(d order by id) from {SOURCE}.order_edits_draft d),'receipts',(select count(*) from {PRIVATE}.receipts),'movements',(select jsonb_agg(m order by id) from {SOURCE}.product_movement_history m),'monitor',(select jsonb_agg(m order by branch,category) from {SOURCE}.mobile_pick_monitor_status m),'completion',(select jsonb_agg(m order by branch) from {SOURCE}.mobile_pick_branch_completion m),'signals',(select jsonb_agg(to_jsonb(m) order by to_jsonb(m)::text) from {SOURCE}_mobile.reservation_signals m))").fetchone()[0]
 def main():
  global DAY
  c=connect()
@@ -65,7 +68,9 @@ def main():
    create trigger existing_submit after insert or update on {SOURCE}.order_submissions for each row execute function {SOURCE}.observe_submit();
    grant select,insert,update,delete on all tables in schema {SOURCE} to authenticated;
    grant usage on all sequences in schema {SOURCE} to authenticated;''')
+  mobile,live_bodies=install(c,SOURCE);trigger_evidence.extend(live_bodies)
   c.execute(MIGRATION.read_text(encoding='utf-8').replace('order_submission_private',PRIVATE).replace('public.',SOURCE+'.').replace("notify pgrst,'reload schema';",'-- No live schema reload from isolated tests.'))
+  assert_isolated(c,SOURCE)
   assert c.execute("select relrowsecurity from pg_class where oid=%s::regclass",(PRIVATE+'.receipts',)).fetchone()[0]
   assert not c.execute("select has_table_privilege('authenticated',%s,'SELECT')",(PRIVATE+'.receipts',)).fetchone()[0]
   assert c.execute("select bool_and(proconfig @> array['search_path=\"\"']) from pg_proc where pronamespace=%s::regnamespace",(PRIVATE,)).fetchone()[0]
@@ -82,11 +87,36 @@ def main():
   c.execute(f"insert into {SOURCE}.order_submissions(run_date,branch_name,status) values('2026-11-20','GRAND','submitted')")
   historical=c.execute(f"select jsonb_build_array((select to_jsonb(d) from {SOURCE}.order_edits_draft d where branch_name='GRAND'),(select to_jsonb(d) from {SOURCE}.daily_order d where branch='GRAND'),(select to_jsonb(d) from {SOURCE}.order_submissions d where branch_name='GRAND'))").fetchone()[0]
   auth(c);s=snapshot(c);assert s['draft_count']==2
+  # Reproduce the screenshot with the actual legacy trigger before applying the
+  # repair. Every fixture/business row remains identical after the failed call.
+  c.execute('reset role');before=digest(c);auth(c)
+  error(lambda:submit(c,s),'42P01');c.execute('reset role');assert digest(c)==before
+  ok('actual legacy quantity trigger reproduces 42P01 and rolls back completely')
+  # Fix quantity alone first to expose the independent Max lookup failure.
+  c.execute(f'alter function {SOURCE}.sync_order_edit_to_daily_order() set search_path=pg_catalog,{SOURCE},pg_temp')
+  auth(c);error(lambda:submit(c,s),'42P01');c.execute('reset role');assert digest(c)==before
+  ok('actual Max-limit trigger independently reproduces inherited-path failure')
+  # Fix Max too: movement remains a separate failure, even with zero saved edits.
+  c.execute(f'alter function {SOURCE}.check_max_limit() set search_path=pg_catalog,{SOURCE},pg_temp')
+  auth(c);error(lambda:submit(c,s),'42P01');c.execute('reset role');assert digest(c)==before
+  ok('actual movement trigger independently reproduces inherited-path failure')
+  repair=REPAIR.read_text(encoding='utf-8').replace('public.',SOURCE+'.').replace('pg_catalog,public,pg_temp',f'pg_catalog,{SOURCE},pg_temp')
+  c.execute(repair);assert_isolated(c,SOURCE)
+  # Temp objects must not shadow the fixed trusted-schema lookup.
+  c.execute('create temp table daily_order(sentinel text);insert into daily_order values(\'unchanged\')')
+  c.execute('create temp table branches(sentinel text);insert into branches values(\'unchanged\')')
+  auth(c)
   response=submit(c,s);assert response['applied_count']==2
   c.execute('reset role')
   assert c.execute(f"select total_final_reorder_today from {SOURCE}.daily_order where branch='A' and item_code='ZERO'").fetchone()[0]==0
   assert c.execute(f"select max_adjustment_30d from {SOURCE}.max_adj where branch_name='A'").fetchone()[0]==0
   assert c.execute(f"select qty from {SOURCE}.observed_submissions where branch='A'").fetchone()[0]==3
+  assert c.execute(f"select item_code,qty from {SOURCE}.product_movement_history where branch='A'").fetchall()==[('MORE',3)]
+  assert c.execute(f"select sum(required_items) from {SOURCE}.mobile_pick_monitor_status where branch='A'").fetchone()[0]==1
+  assert c.execute(f"select count(*) from {mobile}.reservation_signals where branch='A'").fetchone()[0]==1
+  assert c.execute('select sentinel from pg_temp.daily_order').fetchone()[0]=='unchanged'
+  assert c.execute('select sentinel from pg_temp.branches').fetchone()[0]=='unchanged'
+  ok('actual movement, monitor, enqueue and cache trigger chain works; temp shadowing denied')
   assert c.execute(f"select count(*) from {SOURCE}.order_edits_draft where branch_name='A' and status='submitted'").fetchone()[0]==2
   assert c.execute(f"select jsonb_build_array((select to_jsonb(d) from {SOURCE}.order_edits_draft d where branch_name='GRAND'),(select to_jsonb(d) from {SOURCE}.daily_order d where branch='GRAND'),(select to_jsonb(d) from {SOURCE}.order_submissions d where branch_name='GRAND'))").fetchone()[0]==historical
   ok('all saved zero/increase/Max edits and original Submit trigger commit together; history unchanged')
@@ -104,6 +134,12 @@ def main():
   ok('Reset removes persisted draft before confirmation; zero-edit order still submits')
   # Failure halfway through Max must roll back edits/source/status/receipts.
   fixture(c,'C');c.execute(f"update {SOURCE}.app_users set branch_name='C' where user_id=%s",(ACTOR,));draft(c,'C',apply=True)
+  # Exercise the actual completion helper's normally dormant existing-summary path.
+  c.execute(f"select {mobile}.refresh_completion('C',%s,'')",(DAY,))
+  c.execute(f"update {SOURCE}.branches set max_adj_limit=0 where branch_name='C'")
+  before=digest(c);auth(c);error(lambda:submit(c,branch='C'),'P0001');c.execute('reset role');assert digest(c)==before
+  c.execute(f"update {SOURCE}.branches set max_adj_limit=25 where branch_name='C'")
+  ok('actual Max slot limit rejection preserves all drafts, movement, status, monitor and queue')
   c.execute(f"alter table {SOURCE}.max_adj add constraint fail_max check(branch_name<>'C')")
   before=digest(c);auth(c);error(lambda:submit(c,branch='C'),'23514');c.execute('reset role');assert digest(c)==before
   ok('Max failure rolls back every edit and status, keeping original drafts retryable')
@@ -138,6 +174,7 @@ def main():
   with ThreadPoolExecutor(max_workers=2) as pool:out=list(pool.map(lambda _:competing(),range(2)))
   assert sorted(out)==['PT409','submitted'],out
   assert c.execute(f"select count(*) from {SOURCE}.max_adj_log where branch_name='C' and qty=7 and reason='Original'").fetchone()[0]==1
+  assert c.execute(f"select medicine_required from {SOURCE}.mobile_pick_branch_completion where branch='C'").fetchone()[0]==1
   ok('simultaneous Submit from two tabs commits once and rejects stale review')
   # A UUID replay remains read-only after the work cycle advances.
   c.execute(f"create or replace function {SOURCE}.get_operational_date() returns date language sql as $$select '{DAY}'::date+1$$")
@@ -161,9 +198,9 @@ def main():
   assert result['applied_count']==4001;c.execute('reset role')
   assert c.execute(f"select count(*) from {SOURCE}.order_edits where branch_name='BULK' and new_qty=0").fetchone()[0]==4001
   ok('4001 saved edits reviewed and applied completely under API 8-second timeout')
-  (OUT/'sql_test_results.json').write_text(json.dumps({'checks':checks,'count':len(checks),'bulk_4001_seconds':bulk_seconds,'schemas':[SOURCE,PRIVATE],'production_business_writes':0},indent=2),encoding='utf-8')
+  (OUT/'sql_test_results.json').write_text(json.dumps({'checks':checks,'count':len(checks),'bulk_4001_seconds':bulk_seconds,'schemas':[SOURCE,PRIVATE,mobile],'actual_trigger_bodies':trigger_evidence,'production_business_writes':0},indent=2),encoding='utf-8')
  finally:
-  c.execute('reset role');c.execute(f'drop schema if exists {PRIVATE} cascade;drop schema if exists {SOURCE} cascade')
-  assert c.execute('select count(*) from pg_namespace where nspname=any(%s)',([PRIVATE,SOURCE],)).fetchone()[0]==0
+  c.execute('reset role');c.execute(f'drop schema if exists {PRIVATE} cascade;drop schema if exists {SOURCE}_mobile cascade;drop schema if exists {SOURCE} cascade')
+  assert c.execute('select count(*) from pg_namespace where nspname=any(%s)',([PRIVATE,SOURCE,SOURCE+'_mobile'],)).fetchone()[0]==0
   c.close()
 if __name__=='__main__':main()

@@ -1,5 +1,13 @@
 # Saved order edits and atomic submission — 11 December 2026
 
+**Production follow-up:** the initial synthetic SQL fixture missed the legacy
+trigger's unqualified table lookup under the new empty RPC search path. The
+resulting `42P01` Submit error is repaired by
+`20261211173749_submit_legacy_trigger_search_path.sql`. See
+[the repair and expanded actual-trigger verification](order_submit_trigger_repair_20261211.md).
+The later 18-group SQL suite supersedes the simplified 13-group trigger evidence
+below; 14 client tests now include retry after the exact production error.
+
 The GRAND / KEPPRA investigation found a saved 1 → 0 draft that was absent from
 `order_edits` when the branch submitted. Review and Submit both used
 `state.finalEdits`, so a missing local entry could be absent from both the review

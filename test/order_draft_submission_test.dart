@@ -98,6 +98,46 @@ Map<String, dynamic> receipt(Map<String, dynamic> params, int count) => {
 
 void main() {
   test(
+    '42P01 retry keeps the original saved request after server repair',
+    () async {
+      final store = MemoryPending();
+      final requests = <Map<String, dynamic>>[];
+      final ds = OrderSubmissionRemoteDs(
+        client((request) async {
+          if (request.url.path.endsWith('/get_order_submission_drafts')) {
+            return response(snapshotJson([], status: 'submitted'));
+          }
+          final params = Map<String, dynamic>.from(
+            jsonDecode(request.body) as Map,
+          );
+          requests.add(params);
+          if (requests.length == 1) {
+            return response({
+              'code': '42P01',
+              'message': 'relation "daily_order" does not exist',
+            }, code: 404);
+          }
+          return response(receipt(params, 1));
+        }),
+        pending: store,
+        actorId: () => 'actor-a',
+      );
+      await expectLater(
+        ds.submit(snapshot()),
+        throwsA(isA<PostgrestException>()),
+      );
+      expect(store.values, hasLength(1));
+      final recovered = await ds.prepare(
+        runDate: '2026-12-11',
+        branch: 'Alpha',
+      );
+      expect(recovered.status, 'submitted');
+      expect(requests, hasLength(2));
+      expect(requests[1], requests[0]);
+      expect(store.values, isEmpty);
+    },
+  );
+  test(
     'authorization failure preserves original uncertain submission evidence',
     () async {
       final store = MemoryPending();
