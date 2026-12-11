@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config/additional_order_limit.dart';
+import 'order_submission_remote_ds.dart';
 
 class OrdersRemoteDs {
   final SupabaseClient client;
   OrdersRemoteDs(this.client);
+  late final submission = OrderSubmissionRemoteDs(client);
   bool _additionalRequestRpcSupportsPrintMetadata = true;
 
   Future<int> countOrders({
@@ -1048,7 +1050,8 @@ total_sales_last_90_days,
         .from('order_edits_draft')
         .select()
         .eq('run_date', runDate)
-        .eq('branch_name', branchName);
+        .eq('branch_name', branchName)
+        .eq('status', 'draft');
 
     return List<Map<String, dynamic>>.from(res);
   }
@@ -1421,12 +1424,11 @@ total_sales_last_90_days,
     required String branchName,
     required String itemCode,
   }) async {
-    await client
-        .from('order_edits_draft')
-        .delete()
-        .eq('run_date', runDate)
-        .eq('branch_name', branchName)
-        .eq('item_code', itemCode);
+    final snapshot = await submission.prepare(
+      runDate: runDate,
+      branch: branchName,
+    );
+    await submission.reset(snapshot, [itemCode]);
   }
 
   Future<num> fetchLiveAvailableStock({

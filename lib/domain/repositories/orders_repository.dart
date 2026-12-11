@@ -1,8 +1,18 @@
 import '../entities/daily_order_row.dart';
 import '../entities/branch_allocation_task.dart';
 import '../entities/product_info.dart';
+import '../entities/order_submission_snapshot.dart';
 
 abstract class OrdersRepository {
+  Future<OrderSubmissionSnapshot> prepareOrderSubmission({
+    required String runDate,
+    required String branchName,
+  });
+  Future<void> submitSavedOrderDrafts(OrderSubmissionSnapshot snapshot);
+  Future<OrderSubmissionSnapshot> resetSavedOrderDrafts(
+    OrderSubmissionSnapshot snapshot,
+    List<String> itemCodes,
+  );
   Future<List<DailyOrderRow>> fetchOrdersAll({
     required String runDate,
     required String branchName,

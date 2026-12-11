@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/daily_order_row.dart';
+import '../../../domain/entities/order_submission_snapshot.dart';
 import '../bloc/order_bloc/orders_bloc.dart';
 import '../bloc/order_bloc/orders_event.dart';
 import '../bloc/order_bloc/orders_state.dart';
@@ -75,35 +76,92 @@ class BranchOrdersActions {
     );
   }
 
-  static Future<bool?> openSubmitReviewDialog({
+  static Future<OrderSubmissionSnapshot?> openSubmitReviewDialog({
     required BuildContext context,
     required OrdersState state,
     required String zone,
   }) async {
-    return await showDialog<bool>(
+    final bloc = context.read<OrdersBloc>();
+    OrderSubmissionSnapshot snapshot;
+    try {
+      snapshot = await bloc.repo.prepareOrderSubmission(
+        runDate: state.runDate,
+        branchName: state.branchName,
+      );
+      if (!context.mounted ||
+          bloc.state.runDate != state.runDate ||
+          bloc.state.branchName != state.branchName) {
+        return null;
+      }
+      if (snapshot.status == 'submitted') {
+        bloc.add(const OrdersLoadAll());
+        return null;
+      }
+      bloc.add(OrdersSavedDraftsLoaded(snapshot));
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not verify saved changes. $error'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+      return null;
+    }
+    return await showDialog<OrderSubmissionSnapshot>(
       context: context,
       barrierDismissible: true,
       builder: (_) {
         return ReviewChangesDialog(
           rows: state.rows,
-          edits: state.finalEdits,
+          edits: OrdersBloc.savedDraftEdits(snapshot),
+          savedItemNames: {
+            for (final d in snapshot.drafts) d.itemCode: d.itemName,
+          },
 
           onEdit: (itemCode) {
-            Navigator.of(context).pop(false);
+            Navigator.of(context).pop();
 
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              final row = state.rows.firstWhere((r) => r.itemCode == itemCode);
-
-              openFinalSidePanel(context: context, state: state, row: row);
+              if (!context.mounted) return;
+              final latest = bloc.state;
+              if (latest.runDate != snapshot.runDate ||
+                  latest.branchName != snapshot.branch) {
+                return;
+              }
+              final matches = latest.rows.where((r) => r.itemCode == itemCode);
+              if (matches.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Refresh the order before editing this saved product.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              openFinalSidePanel(
+                context: context,
+                state: latest,
+                row: matches.first,
+              );
             });
           },
 
-          onReset: (itemCode) {
-            context.read<OrdersBloc>().add(OrdersResetFinalEdit(itemCode));
+          onReset: (itemCode) async {
+            snapshot = await bloc.repo.resetSavedOrderDrafts(snapshot, [
+              itemCode,
+            ]);
+            bloc.add(OrdersSavedDraftsLoaded(snapshot));
           },
 
-          onClearAll: () {
-            context.read<OrdersBloc>().add(const OrdersClearAllEdits());
+          onClearAll: () async {
+            snapshot = await bloc.repo.resetSavedOrderDrafts(
+              snapshot,
+              snapshot.drafts.map((d) => d.itemCode).toList(),
+            );
+            bloc.add(OrdersSavedDraftsLoaded(snapshot));
           },
 
           // 🔥 NEW
@@ -111,7 +169,7 @@ class BranchOrdersActions {
 
           // 🔥 NEW
           onConfirmSubmit: () {
-            Navigator.of(context).pop(true);
+            Navigator.of(context).pop(snapshot);
           },
         );
       },
@@ -443,8 +501,7 @@ class BranchOrdersActions {
                                       try {
                                         final fileUrl = await bloc.repo
                                             .fetchNonReceivedFileUrl(
-                                              branchName:
-                                                  bloc.state.branchName,
+                                              branchName: bloc.state.branchName,
                                               runDate: runDate,
                                             );
                                         if (fileUrl == null) {

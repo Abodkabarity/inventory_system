@@ -1,6 +1,7 @@
 import '../../domain/entities/daily_order_row.dart';
 import '../../domain/entities/branch_allocation_task.dart';
 import '../../domain/entities/product_info.dart';
+import '../../domain/entities/order_submission_snapshot.dart';
 import '../../domain/repositories/orders_repository.dart';
 import '../datasources/remote/orders_remote_ds.dart';
 import '../models/daily_order_row_model.dart';
@@ -9,6 +10,22 @@ import '../models/product_info_model.dart';
 class OrdersRepositoryImpl implements OrdersRepository {
   final OrdersRemoteDs remote;
   OrdersRepositoryImpl(this.remote);
+
+  @override
+  Future<OrderSubmissionSnapshot> prepareOrderSubmission({
+    required String runDate,
+    required String branchName,
+  }) => remote.submission.prepare(runDate: runDate, branch: branchName);
+
+  @override
+  Future<void> submitSavedOrderDrafts(OrderSubmissionSnapshot snapshot) =>
+      remote.submission.submit(snapshot);
+
+  @override
+  Future<OrderSubmissionSnapshot> resetSavedOrderDrafts(
+    OrderSubmissionSnapshot snapshot,
+    List<String> itemCodes,
+  ) => remote.submission.reset(snapshot, itemCodes);
 
   @override
   Future<List<DailyOrderRow>> fetchOrdersAll({

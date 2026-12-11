@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../../../domain/entities/order_submission_snapshot.dart';
 
 abstract class OrdersEvent extends Equatable {
   const OrdersEvent();
@@ -139,6 +140,13 @@ class OrdersClearAllEdits extends OrdersEvent {
   const OrdersClearAllEdits();
 }
 
+class OrdersSavedDraftsLoaded extends OrdersEvent {
+  final OrderSubmissionSnapshot snapshot;
+  const OrdersSavedDraftsLoaded(this.snapshot);
+  @override
+  List<Object?> get props => [snapshot];
+}
+
 class OrdersColumnResized extends OrdersEvent {
   final String columnKey;
   final double width;
@@ -186,10 +194,11 @@ class OrdersSendAdditionalRequestsPressed extends OrdersEvent {
 
 class OrdersSubmitOrderPressed extends OrdersEvent {
   final String zone;
-  const OrdersSubmitOrderPressed({required this.zone});
+  final OrderSubmissionSnapshot snapshot;
+  const OrdersSubmitOrderPressed({required this.zone, required this.snapshot});
 
   @override
-  List<Object?> get props => [zone];
+  List<Object?> get props => [zone, snapshot];
 }
 
 // NEW: Tracking additional requests (branch dialog)

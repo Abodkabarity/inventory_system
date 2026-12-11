@@ -2023,8 +2023,8 @@ class _BranchOrdersScreenState extends State<BranchOrdersScreen> {
                                                                         .zone!,
                                                                   );
 
-                                                              if (confirmed !=
-                                                                  true) {
+                                                              if (confirmed ==
+                                                                  null) {
                                                                 return;
                                                               }
 
@@ -2040,6 +2040,8 @@ class _BranchOrdersScreenState extends State<BranchOrdersScreen> {
                                                                     OrdersSubmitOrderPressed(
                                                                       zone: zs
                                                                           .zone!,
+                                                                      snapshot:
+                                                                          confirmed,
                                                                     ),
                                                                   );
                                                             },

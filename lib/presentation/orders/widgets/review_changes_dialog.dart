@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/daily_order_row.dart';
@@ -11,9 +12,10 @@ class ReviewChangesDialog extends StatefulWidget {
   final bool submitMode;
 
   final VoidCallback? onConfirmSubmit;
+  final Map<String, String> savedItemNames;
   final ValueChanged<String> onEdit;
-  final ValueChanged<String> onReset;
-  final VoidCallback onClearAll;
+  final FutureOr<void> Function(String) onReset;
+  final FutureOr<void> Function() onClearAll;
 
   const ReviewChangesDialog({
     super.key,
@@ -24,6 +26,7 @@ class ReviewChangesDialog extends StatefulWidget {
     required this.onClearAll,
     this.submitMode = false,
     this.onConfirmSubmit,
+    this.savedItemNames = const {},
   });
 
   @override
@@ -32,6 +35,8 @@ class ReviewChangesDialog extends StatefulWidget {
 
 class _ReviewChangesDialogState extends State<ReviewChangesDialog> {
   late Map<String, FinalReorderEdit> _localEdits;
+  bool _saving = false;
+  String? _saveError;
 
   @override
   void initState() {
@@ -64,23 +69,31 @@ class _ReviewChangesDialogState extends State<ReviewChangesDialog> {
   }
 
   Future<void> _handleReset(String itemCode) async {
-    // 1) call your external logic (bloc/db/etc)
-    widget.onReset(itemCode);
-
-    // 2) remove locally for instant UI feedback
-    if (mounted) {
-      setState(() {
-        _localEdits.remove(itemCode);
-      });
-    }
+    await _persistReset(() async {
+      await widget.onReset(itemCode);
+      _localEdits.remove(itemCode);
+    });
   }
 
   Future<void> _handleClearAll() async {
-    widget.onClearAll();
-    if (mounted) {
-      setState(() {
-        _localEdits.clear();
-      });
+    await _persistReset(() async {
+      await widget.onClearAll();
+      _localEdits.clear();
+    });
+  }
+
+  Future<void> _persistReset(Future<void> Function() action) async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await action();
+    } catch (error) {
+      _saveError = 'The saved change was not reset. $error';
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -89,155 +102,152 @@ class _ReviewChangesDialogState extends State<ReviewChangesDialog> {
     final cs = Theme.of(context).colorScheme;
     final list = _sortedList();
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE6E8F0)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.10),
-                blurRadius: 26,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _Header(
-                  count: list.length,
-                  onClearAll: list.isEmpty ? null : _handleClearAll,
-                  onClose: () => Navigator.of(context).pop(),
+    return PopScope(
+      canPop: !_saving,
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFE6E8F0)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.10),
+                  blurRadius: 26,
+                  offset: const Offset(0, 16),
                 ),
-                const Divider(height: 1),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Header(
+                    count: list.length,
+                    onClearAll: list.isEmpty || _saving
+                        ? null
+                        : _handleClearAll,
+                    onClose: () {
+                      if (!_saving) Navigator.of(context).pop();
+                    },
+                  ),
+                  const Divider(height: 1),
 
-                // Body
-                Flexible(
-                  child: ConstrainedBox(
-                    // ✅ keep dialog height reasonable when many items
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.70,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                      child: list.isEmpty
-                          ? _EmptyState(
-                              onClose: () => Navigator.of(context).pop(),
-                            )
-                          : LayoutBuilder(
-                              builder: (context, c) {
-                                // ✅ 3 cols on wide, 2 on medium, 1 on small
-                                int crossAxisCount = 1;
+                  // Body
+                  Flexible(
+                    child: ConstrainedBox(
+                      // ✅ keep dialog height reasonable when many items
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.of(context).size.height * 0.70,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        child: list.isEmpty
+                            ? _EmptyState(
+                                onClose: () => Navigator.of(context).pop(),
+                              )
+                            : LayoutBuilder(
+                                builder: (context, c) {
+                                  // ✅ 3 cols on wide, 2 on medium, 1 on small
+                                  int crossAxisCount = 1;
 
-                                if (c.maxWidth >= 1080) crossAxisCount = 3;
-                                if (c.maxWidth >= 760 && c.maxWidth < 1080) {
-                                  crossAxisCount = 2;
-                                }
+                                  if (c.maxWidth >= 1080) crossAxisCount = 3;
+                                  if (c.maxWidth >= 760 && c.maxWidth < 1080) {
+                                    crossAxisCount = 2;
+                                  }
 
-                                return Scrollbar(
-                                  child: GridView.builder(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    gridDelegate:
-                                        SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: crossAxisCount,
-                                          crossAxisSpacing: 10,
-                                          mainAxisSpacing: 10,
-                                          // ✅ compact card ratio
-                                          childAspectRatio: crossAxisCount == 1
-                                              ? 1
-                                              : 1.6,
-                                        ),
-                                    itemCount: list.length,
-                                    itemBuilder: (context, index) {
-                                      final e = list[index];
-                                      final r = _rowByItem(e.itemCode);
+                                  return Scrollbar(
+                                    child: GridView.builder(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: crossAxisCount,
+                                            crossAxisSpacing: 10,
+                                            mainAxisSpacing: 10,
+                                            mainAxisExtent:
+                                                300 *
+                                                MediaQuery.textScalerOf(
+                                                  context,
+                                                ).scale(1),
+                                          ),
+                                      itemCount: list.length,
+                                      itemBuilder: (context, index) {
+                                        final e = list[index];
+                                        final r = _rowByItem(e.itemCode);
 
-                                      return _CompactChangeCard(
-                                        itemCode: r?.itemCode ?? e.itemCode,
-                                        itemName: r?.itemName ?? '',
-                                        oldQty: e.oldQty,
-                                        newQty: e.newQty,
-                                        diff: e.diff,
-                                        reason: e.reason,
-                                        accent: cs.primary,
-                                        onEdit: () => widget.onEdit(e.itemCode),
-                                        onReset: () => _handleReset(e.itemCode),
-                                      );
-                                    },
-                                  ),
-                                );
-                              },
-                            ),
+                                        return _CompactChangeCard(
+                                          itemCode: r?.itemCode ?? e.itemCode,
+                                          itemName:
+                                              r?.itemName ??
+                                              widget.savedItemNames[e
+                                                  .itemCode] ??
+                                              '',
+                                          oldQty: e.oldQty,
+                                          newQty: e.newQty,
+                                          diff: e.diff,
+                                          reason: e.reason,
+                                          accent: cs.primary,
+                                          onEdit: () {
+                                            if (!_saving) {
+                                              widget.onEdit(e.itemCode);
+                                            }
+                                          },
+                                          onReset: () {
+                                            if (!_saving) {
+                                              _handleReset(e.itemCode);
+                                            }
+                                          },
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
                     ),
                   ),
-                ),
 
-                const Divider(height: 1),
+                  const Divider(height: 1),
 
-                // Footer
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          list.isEmpty
-                              ? 'No edits. Order can still be submitted.'
-                              : '${list.length} change(s) ready',
-                          style: const TextStyle(
-                            color: Color(0xFF6B7280),
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                  // Footer
+                  if (_saveError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        _saveError!,
+                        style: const TextStyle(color: Colors.red),
                       ),
-
-                      // =========================
-                      // CANCEL
-                      // =========================
-                      OutlinedButton(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                        },
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            list.isEmpty
+                                ? 'No edits. Order can still be submitted.'
+                                : '${list.length} change(s) ready',
+                            style: const TextStyle(
+                              color: Color(0xFF6B7280),
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        child: const Text(
-                          'Cancel',
-                          style: TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                      ),
 
-                      const SizedBox(width: 10),
-
-                      // =========================
-                      // SUBMIT MODE
-                      // =========================
-                      if (widget.submitMode)
-                        FilledButton.icon(
-                          onPressed: widget.onConfirmSubmit,
-                          icon: const Icon(Icons.check_circle, size: 18),
-                          label: const Text(
-                            'Confirm Submit',
-                            style: TextStyle(fontWeight: FontWeight.w900),
-                          ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.green,
-                            foregroundColor: Colors.white,
+                        // =========================
+                        // CANCEL
+                        // =========================
+                        OutlinedButton(
+                          onPressed: () {
+                            if (!_saving) Navigator.of(context).pop();
+                          },
+                          style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 18,
                               vertical: 12,
@@ -246,33 +256,66 @@ class _ReviewChangesDialogState extends State<ReviewChangesDialog> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                        )
-                      else
-                        FilledButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                          },
-                          icon: const Icon(Icons.check_rounded, size: 18),
-                          label: const Text(
-                            'Done',
+                          child: const Text(
+                            'Cancel',
                             style: TextStyle(fontWeight: FontWeight.w900),
                           ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primaryColor,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
+                        ),
+
+                        const SizedBox(width: 10),
+
+                        // =========================
+                        // SUBMIT MODE
+                        // =========================
+                        if (widget.submitMode)
+                          FilledButton.icon(
+                            onPressed: _saving || _saveError != null
+                                ? null
+                                : widget.onConfirmSubmit,
+                            icon: const Icon(Icons.check_circle, size: 18),
+                            label: const Text(
+                              'Confirm Submit',
+                              style: TextStyle(fontWeight: FontWeight.w900),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.green,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                            },
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: const Text(
+                              'Done',
+                              style: TextStyle(fontWeight: FontWeight.w900),
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primaryColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -569,26 +612,45 @@ class _CompactChangeCard extends StatelessWidget {
 
           const Spacer(),
 
-          // Actions row (consistent)
-          OutlinedButton.icon(
-            onPressed: onEdit,
-            icon: Icon(Icons.edit_rounded, size: 18, color: AppColors.white),
-            label: Text(
-              'Edit',
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                color: AppColors.white,
+          // Reset is persisted before the review removes this change.
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onReset,
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Reset'),
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.black),
               ),
-            ),
-            style: OutlinedButton.styleFrom(
-              side: BorderSide(color: accent.withValues(alpha: 0.40)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              OutlinedButton.icon(
+                onPressed: onEdit,
+                icon: Icon(
+                  Icons.edit_rounded,
+                  size: 18,
+                  color: AppColors.white,
+                ),
+                label: Text(
+                  'Edit',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.white,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: accent.withValues(alpha: 0.40)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
 
-              backgroundColor: AppColors.primaryColor,
-              padding: EdgeInsets.symmetric(horizontal: 75.w, vertical: 16.h),
-            ),
+                  backgroundColor: AppColors.primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

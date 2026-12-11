@@ -7,12 +7,14 @@ import 'package:stream_transform/stream_transform.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/utils/excel_exporter.dart';
+import '../../../../core/config/data_batch_config.dart';
 import '../../../../core/utils/operational_date_helper.dart';
 import '../../../../core/utils/order_row_mapper.dart';
 import '../../../../data/models/daily_order_row_model.dart';
 import '../../../../data/models/item_to_order_model.dart';
 import '../../../../domain/entities/branch_allocation_task.dart';
 import '../../../../domain/entities/daily_order_row.dart';
+import '../../../../domain/entities/order_submission_snapshot.dart';
 import '../../../../domain/repositories/orders_repository.dart';
 import '../../../../domain/usecases/fetch_orders_all.dart';
 import 'orders_event.dart';
@@ -24,6 +26,7 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
   final OrdersRepository repo;
 
   Timer? _progressTimer;
+  bool _submissionInFlight = false;
 
   OrdersBloc({
     required OrdersState initialState,
@@ -62,6 +65,12 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
     on<OrdersApplyFinalEdit>(_onApplyFinalEdit);
     on<OrdersResetFinalEdit>(_onResetFinalEdit);
     on<OrdersClearAllEdits>(_onClearAllEdits);
+    on<OrdersSavedDraftsLoaded>((event, emit) {
+      if (event.snapshot.runDate == state.runDate &&
+          event.snapshot.branch == state.branchName) {
+        emit(state.copyWith(finalEdits: savedDraftEdits(event.snapshot)));
+      }
+    });
     on<OrdersReceivedLast7DaysToggled>(_onReceivedLast7DaysToggled);
     // additional request edits
     on<OrdersApplyAdditionalRequest>(_onApplyAdditionalRequest);
@@ -1135,15 +1144,56 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
     emit(state.copyWith(finalEdits: next));
   }
 
-  void _onResetFinalEdit(OrdersResetFinalEdit e, Emitter<OrdersState> emit) {
-    final next = Map<String, FinalReorderEdit>.from(state.finalEdits);
-    next.remove(e.itemCode);
-    emit(state.copyWith(finalEdits: next));
+  Future<void> _onResetFinalEdit(
+    OrdersResetFinalEdit e,
+    Emitter<OrdersState> emit,
+  ) async {
+    await _resetSavedEdits(emit, [e.itemCode]);
   }
 
-  void _onClearAllEdits(OrdersClearAllEdits e, Emitter<OrdersState> emit) {
-    emit(state.copyWith(finalEdits: const {}));
+  Future<void> _onClearAllEdits(
+    OrdersClearAllEdits e,
+    Emitter<OrdersState> emit,
+  ) async {
+    await _resetSavedEdits(emit, null);
   }
+
+  Future<void> _resetSavedEdits(
+    Emitter<OrdersState> emit,
+    List<String>? codes,
+  ) async {
+    final date = state.runDate;
+    final branch = state.branchName;
+    try {
+      final snapshot = await repo.prepareOrderSubmission(
+        runDate: date,
+        branchName: branch,
+      );
+      final reset = await repo.resetSavedOrderDrafts(
+        snapshot,
+        codes ?? snapshot.drafts.map((d) => d.itemCode).toList(),
+      );
+      if (state.runDate != date || state.branchName != branch) return;
+      emit(state.copyWith(finalEdits: savedDraftEdits(reset), error: null));
+    } catch (error) {
+      if (state.runDate == date && state.branchName == branch) {
+        emit(state.copyWith(error: 'The saved change was not reset. $error'));
+      }
+    }
+  }
+
+  static Map<String, FinalReorderEdit> savedDraftEdits(
+    OrderSubmissionSnapshot snapshot,
+  ) => {
+    for (final d in snapshot.drafts)
+      d.itemCode: FinalReorderEdit(
+        itemCode: d.itemCode,
+        oldQty: d.oldQty,
+        newQty: d.newQty,
+        reason: d.reason,
+        applyMaxAdj: d.applyMaxAdj,
+      ),
+  };
 
   void _onColumnResized(OrdersColumnResized e, Emitter<OrdersState> emit) {
     final next = Map<String, double>.from(state.columnWidths);
@@ -1396,10 +1446,16 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
     OrdersSubmitOrderPressed e,
     Emitter<OrdersState> emit,
   ) async {
-    if (!state.isOrderDay) return;
+    if (!state.isOrderDay || _submissionInFlight) return;
     final zone = e.zone.trim();
     if (zone.isEmpty) return;
     if (state.branchName.trim().isEmpty) return;
+    final snapshot = e.snapshot;
+    if (snapshot.branch != state.branchName ||
+        snapshot.runDate != state.runDate) {
+      return;
+    }
+    _submissionInFlight = true;
 
     emit(
       state.copyWith(
@@ -1410,86 +1466,33 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
     );
 
     try {
-      final now = DateTime.now().toIso8601String();
-
-      /// ✅ MOVE THIS HERE (outside IF)
-      final rowsByCode = <String, DailyOrderRow>{};
-      for (final r in state.rows) {
-        rowsByCode[r.itemCode] = r;
+      await repo.submitSavedOrderDrafts(snapshot);
+      if (state.runDate != snapshot.runDate ||
+          state.branchName != snapshot.branch) {
+        return;
       }
-
-      // ==========================
-      // 1) Save final edits
-      // ==========================
-      if (state.finalEdits.isNotEmpty) {
-        final editsPayload = <Map<String, dynamic>>[];
-
-        for (final edit in state.finalEdits.values) {
-          final row = rowsByCode[edit.itemCode];
-          final itemName = row?.itemName ?? '';
-
-          editsPayload.add(<String, dynamic>{
-            'run_date': state.runDate,
-            'zone': zone,
-            'branch_name': state.branchName,
-            'item_code': edit.itemCode,
-            'item_name': itemName,
-            'old_qty': edit.oldQty,
-            'new_qty': edit.newQty,
-            'reason': edit.reason,
-            'created_at': now,
-            'updated_at': now,
-          });
-        }
-
-        await repo.upsertOrderEdits(
-          runDate: state.runDate,
-          zone: zone,
-          branchName: state.branchName,
-          rows: editsPayload,
+      // A failed display reload cannot turn a committed submission into a
+      // failed save. Keep the confirmed edits visible until a later refresh.
+      var submittedRows = state.rows;
+      var reloadFailed = false;
+      try {
+        submittedRows = await repo.fetchOrdersAll(
+          runDate: snapshot.runDate,
+          branchName: snapshot.branch,
+          batchSize: DataBatchConfig.batchSize,
         );
+      } catch (_) {
+        reloadFailed = true;
       }
-
-      // ==========================
-      // 🔥 2) APPLY MAX ADJ (AFTER SAVE)
-      // ==========================
-      for (final edit in state.finalEdits.values) {
-        if (edit.applyMaxAdj && edit.newQty < edit.oldQty) {
-          final row = rowsByCode[edit.itemCode];
-          if (row == null) continue;
-
-          final demand = await repo.fetchItemDemand(
-            branch: state.branchName,
-            itemCode: edit.itemCode,
-          );
-
-          await repo.upsertMaxAdjFromFinalReorder(
-            branchName: state.branchName,
-            itemCode: edit.itemCode,
-            itemName: row.itemName,
-            oldQty: edit.oldQty,
-            newQty: edit.newQty,
-            currentDemand: demand,
-            reason: edit.reason,
-          );
-        }
+      if (state.runDate != snapshot.runDate ||
+          state.branchName != snapshot.branch) {
+        return;
       }
-
-      // ==========================
-      // 3) Submit status
-      // ==========================
-      await repo.upsertSubmission(
-        runDate: state.runDate,
-        zone: zone,
-        branchName: state.branchName,
-        status: 'submitted',
-      );
-
       final nextVisible = Set<String>.from(state.visibleColumns);
       nextVisible.add('additional_request');
 
       final view = _applyUiFilters(
-        rows: _applySearch(state.rows, state.search),
+        rows: _applySearch(submittedRows, state.search),
         categoryFilter: state.categoryFilter,
         formularyFilter: state.formularyFilter,
         nonWithSales45Only: state.nonWithSales45Only,
@@ -1509,14 +1512,25 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
         state.copyWith(
           status: OrdersStatus.ready,
           submissionStatus: 'submitted',
+          rows: submittedRows,
           visibleColumns: nextVisible,
           numericFinalOnly: false,
           viewRows: view,
-          progressMessage: 'Submitted',
+          progressMessage: reloadFailed
+              ? 'Submitted successfully. Refresh to reload the order.'
+              : 'Submitted',
+          finalEdits: reloadFailed ? savedDraftEdits(snapshot) : const {},
         ),
       );
     } catch (err) {
-      emit(state.copyWith(status: OrdersStatus.failure, error: err.toString()));
+      if (state.runDate == snapshot.runDate &&
+          state.branchName == snapshot.branch) {
+        emit(
+          state.copyWith(status: OrdersStatus.failure, error: err.toString()),
+        );
+      }
+    } finally {
+      _submissionInFlight = false;
     }
   }
 

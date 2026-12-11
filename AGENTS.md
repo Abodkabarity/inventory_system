@@ -1,5 +1,23 @@
 # Project instructions
 
+## Authorized atomic Submit rollout — 2026-12-11
+
+- User authorized backend activation plus compatible web publication, with no old
+  order changes or real test orders. Installed
+  `20261211134413_order_draft_atomic_submission.sql`. Review uses all saved server
+  drafts including zero/Apply Max; Reset persists before removal. Submit applies
+  all reviewed edits, original triggers, receipt and draft finalization atomically.
+- Preserve current-cycle/active-branch checks, review token fencing, durable exact
+  request recovery, and the legacy omission guard. Never backfill/replay historical
+  drafts. Activation proved zero existing business-table writes and unchanged
+  historical hashes/all existing functions. Only read-only live validation was used.
+- Isolated master-based checkout passed 24 Flutter tests (8 in browser), 13
+  disposable SQL scenario groups, focused analysis and web Release build. Keep
+  Recall/Online guards, workflow, unrelated work and original shared index intact.
+  No APK or real Submit test. Details: docs/order_draft_submission_integrity_20261211.md;
+  local evidence: outputs/order_submit_rollout_20261211/.
+
+
 ## Store verification branch search and 71 labels — 2026-12-11
 
 - User requested branch search and 71 name prefixes in Store Verification
