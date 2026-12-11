@@ -32,7 +32,7 @@ dependency `../packages/picking_verification` must be present. For Android scann
 Release verification, keep `android/app/proguard-rules.pro` and run
 `python test/verify_release_scanner.py build/app/outputs/flutter-apk/app-release.apk`.
 Future APK builds require the user's explicit request. This requested update is
-1.0.8+9. Do not change signing keys when building a routine update.
+1.0.9+10. Do not change signing keys when building a routine update.
 
 Backend migration history and architecture are in the root `supabase/migrations/`
 and `docs/mobile_*.md`. Database integration tests use disposable schemas through

@@ -1,5 +1,39 @@
 # Project instructions
 
+## Requested login publication and Release 1.0.9+10 — 2026-12-11
+
+- User requested pushing the remaining login design and another Release. Built
+  1.0.9+10 from the clean checkout based on master 68dd89d. Scope is the mobile
+  login design/version/readme, tests/golden and documentation only; do not include
+  unrelated Near Expiry work or claim another desktop redesign occurred.
+- APK exports/mobile_order_picking_1.0.9+10_20261211.apk, 70,430,667 bytes, SHA256
+  a969bcad7d80eff702cf9e4cf526f4b81a0d15c2863463f9eb7be20cf29538ed.
+  Signature matches 1.0.8+9. Version/package, permissions/three ABIs, ZIP, three
+  ML Kit public constructors, five launcher icon pixel and AOT features passed.
+- All 112 mobile tests and scoped analysis passed in the publication checkout.
+  No live sign-in, physical camera, server/report/order write or app-store upload.
+  Keep current authentication payload and credential handling unchanged. Preserve
+  publication guards, unrelated work and the original shared development index.
+  See docs/mobile_release_1_0_9_20261211.md and evidence under
+  outputs/mobile_release_1_0_9_20261211/. Future APKs require a request.
+
+
+## Mobile login design — local 2026-12-11
+
+- User supplied a separate login reference after Release 1.0.8+9. Updated only
+  LoginPage presentation: native blue waves, centered scanner mark/title, raised
+  white form, clear Email/Password and blue Login. Add Show/Hide password and
+  keyboard Next/Done with unchanged trimmed-email/raw-password LoginSubmitted.
+  Keep field contents/focus through keyboard changes, disable controls while
+  authenticating, retain readable auth errors and do not persist credentials.
+- All 112 mobile tests and focused analysis passed; inspected login golden.
+  Fake-only checks covered submit payload, password visibility, busy/error states
+  and 320x568 enlarged text/keyboard. No live sign-in or server change.
+- Source change only; no APK or Git publication for this follow-up. Delivered
+  1.0.8+9 does not include the later login redesign. See
+  docs/design/mobile_login_refresh_20261211.md.
+
+
 ## Requested Release 1.0.8+9 and master publication — 2026-12-11
 
 - User explicitly requested publishing these picking updates to master and a new
