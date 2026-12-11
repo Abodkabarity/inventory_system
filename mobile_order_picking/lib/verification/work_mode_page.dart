@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'workspace_visuals.dart';
 
 class WorkModePage extends StatelessWidget {
   final VoidCallback onPrepare, onVerify, onLogout;
@@ -10,102 +11,119 @@ class WorkModePage extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xfff5fbff),
     appBar: AppBar(
-      title: const Text('Store workspace'),
+      backgroundColor: const Color(0xfffbfdff),
+      surfaceTintColor: Colors.transparent,
+      title: const Text(
+        'Store workspace',
+        style: TextStyle(
+          fontFamily: 'Roboto',
+          color: workspaceNavy,
+          fontWeight: FontWeight.w800,
+          fontSize: 25,
+        ),
+      ),
       actions: [
         IconButton(
           tooltip: 'Logout',
           onPressed: onLogout,
-          icon: const Icon(Icons.logout),
+          icon: const Icon(Icons.logout, color: workspaceNavy),
         ),
+        const SizedBox(width: 8),
       ],
     ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 650),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.all(24),
-          children: [
-            const Text(
-              'Choose your work',
-              style: TextStyle(
-                color: Colors.black,
-                fontSize: 30,
-                fontWeight: FontWeight.w800,
+    body: WorkspaceBackdrop(
+      child: WorkspaceEntrance(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              const PharmacyBanner(),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 650),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Choose your work',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            color: workspaceNavy,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -.8,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          width: 36,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: workspaceTeal,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Preparation and verification are handled by different people.',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 16,
+                            height: 1.5,
+                            color: workspaceMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 26),
+                        _mode(
+                          'Order Preparation',
+                          'Open submitted orders, scan products and prepare reserved batches.',
+                          Icons.inventory_2_outlined,
+                          const Color(0xff087be1),
+                          onPrepare,
+                        ),
+                        const SizedBox(height: 20),
+                        _mode(
+                          'Verification Scanning',
+                          'Scan prepared products and enter the quantities you count.',
+                          Icons.fact_check_outlined,
+                          workspaceTeal,
+                          onVerify,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Preparation and verification are handled by different people.',
-              style: TextStyle(fontSize: 16, color: Color(0xff53677a)),
-            ),
-            const SizedBox(height: 30),
-            _card(
-              'Order Preparation',
-              'Open submitted orders, scan products and prepare reserved batches.',
-              Icons.inventory_2_outlined,
-              const Color(0xff196be1),
-              onPrepare,
-            ),
-            const SizedBox(height: 22),
-            _card(
-              'Verification Scanning',
-              'Independently scan prepared products and enter your counted quantities.',
-              Icons.fact_check_outlined,
-              const Color(0xff087e8b),
-              onVerify,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
   );
-  Widget _card(
+
+  Widget _mode(
     String title,
-    String text,
+    String description,
     IconData icon,
     Color color,
-    VoidCallback tap,
-  ) => Container(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(26),
-      boxShadow: [
-        BoxShadow(
-          color: color.withValues(alpha: .18),
-          blurRadius: 20,
-          offset: const Offset(0, 9),
-        ),
-      ],
-    ),
+    VoidCallback onTap,
+  ) => WorkspaceWavePanel(
+    color: color,
+    padding: EdgeInsets.zero,
     child: Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(26),
-      clipBehavior: Clip.antiAlias,
+      color: Colors.transparent,
       child: InkWell(
-        onTap: tap,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: color.withValues(alpha: .25)),
-            gradient: LinearGradient(
-              colors: [Colors.white, color.withValues(alpha: .06)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          padding: const EdgeInsets.all(23),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(26),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 25),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Icon(icon, color: color, size: 32),
-              ),
-              const SizedBox(width: 18),
+              WorkspaceIcon(icon, color: color, size: 62),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,24 +131,36 @@ class WorkModePage extends StatelessWidget {
                     Text(
                       title,
                       style: const TextStyle(
-                        color: Colors.black,
-                        fontSize: 21,
+                        fontFamily: 'Roboto',
+                        color: workspaceNavy,
+                        fontSize: 22,
+                        height: 1.15,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Text(
-                      text,
+                      description,
                       style: const TextStyle(
-                        color: Color(0xff526677),
+                        fontFamily: 'Roboto',
+                        color: workspaceMuted,
+                        fontSize: 15,
                         height: 1.45,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(Icons.arrow_forward, color: color),
+              const SizedBox(width: 10),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.arrow_forward, color: color, size: 22),
+              ),
             ],
           ),
         ),

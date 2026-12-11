@@ -8,6 +8,7 @@ class LiveWorkBadge extends StatelessWidget {
   final String? detail;
   final bool completed;
   final bool partial;
+  final IconData? icon;
   const LiveWorkBadge({
     super.key,
     required this.text,
@@ -16,6 +17,7 @@ class LiveWorkBadge extends StatelessWidget {
     this.detail,
     this.completed = false,
     this.partial = false,
+    this.icon,
   });
   @override
   Widget build(BuildContext context) {
@@ -55,13 +57,14 @@ class LiveWorkBadge extends StatelessWidget {
         children: [
           if (!compact) ...[
             Icon(
-              partial
-                  ? Icons.pie_chart_outline
-                  : completed
-                  ? Icons.task_alt
-                  : active
-                  ? Icons.timelapse_rounded
-                  : Icons.wifi_off_rounded,
+              icon ??
+                  (partial
+                      ? Icons.pie_chart_outline
+                      : completed
+                      ? Icons.task_alt
+                      : active
+                      ? Icons.timelapse_rounded
+                      : Icons.sync_rounded),
               size: 15,
               color: foreground,
             ),

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:http/http.dart' show ClientException;
 import '../domain/offline_picking.dart';
+import '../core/date_utils_uae.dart';
 import 'offline_workspace.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -42,11 +43,45 @@ class MobileOrderRepositoryImpl
   final MobileOrderRemoteDataSource remote;
   final MobileOrderLocalDataSource local;
 
-  MobileOrderRepositoryImpl(this.remote, this.local);
+  final DateTime Function() currentWorkDate;
+  MobileOrderRepositoryImpl(
+    this.remote,
+    this.local, {
+    DateTime Function()? currentWorkDate,
+  }) : currentWorkDate = currentWorkDate ?? operationalDateUae;
+
+  bool _current(DateTime date) => ymd(date) == ymd(currentWorkDate());
+  void _requireCurrent(DateTime date) {
+    if (!_current(date)) {
+      throw StateError(
+        'This work cycle has ended. Open the current work cycle.',
+      );
+    }
+  }
+
+  Future<void> _detachExpired(OfflineWorkspace workspace) async {
+    final prefs = await SharedPreferences.getInstance();
+    final active = 'offline_active:${currentSession?.user.id}';
+    if (prefs.getString(active) == workspace.key &&
+        !await prefs.remove(active)) {
+      throw StateError('Could not close the previous work cycle. Retry.');
+    }
+    // Keep the original frozen evidence privately; never resume or replay it in
+    // a later cycle, and never release server allocations as a startup side effect.
+    _offline = null;
+    _items = [];
+    remote.clearLocalLease();
+  }
+
   OfflineWorkspace? _offline;
   bool _transportFailure(Object e) =>
       e is SocketException || e is TimeoutException || e is ClientException;
   void _checkOfflineAccount() {
+    if (_offline != null) {
+      _requireCurrent(
+        DateTime.parse((_offline!.data['lease'] as Map)['date'] as String),
+      );
+    }
     if (_offline != null &&
         !_offline!.key.startsWith(
           'offline_pick_v1:${currentSession?.user.id}:',
@@ -64,6 +99,11 @@ class MobileOrderRepositoryImpl
     final key = p.getString('offline_active:${currentSession?.user.id}');
     if (key == null) return null;
     final w = await OfflineWorkspace.load(key);
+    if (w != null &&
+        !_current(DateTime.parse((w.data['lease'] as Map)['date'] as String))) {
+      await _detachExpired(w);
+      return null;
+    }
     if (w == null ||
         (w.data['completed'] == true && w.data['edit_open_pending'] == null) ||
         w.data['closed'] == true) {
@@ -107,8 +147,11 @@ class MobileOrderRepositoryImpl
           category: l.category,
           pickerName: l.pickerName,
         );
+        await _offline?.refreshBudgets(() => remote.offlineCall('prepare'));
       } on PostgrestException catch (e) {
         if (!{'PT409', '42501'}.contains(e.code)) rethrow;
+      } catch (e) {
+        if (!_transportFailure(e)) rethrow;
       }
       // A confirmed empty exit is no longer an active downloaded section.
       if (_offline == null || _offline!.data['closed'] == true) return null;
@@ -128,10 +171,16 @@ class MobileOrderRepositoryImpl
       'offline_pick_v1:${currentSession?.user.id}:$branch:${date.toIso8601String().substring(0, 10)}:${category.label}';
   @override
   Future<void> prepareOffline(List<MobileOrderItem> items) async {
+    _requireCurrent(remote.activeLease!.date);
     _items = items;
-    if (_offline != null) return;
+    if (_offline != null) {
+      _checkOfflineAccount();
+      return;
+    }
     final l = remote.activeLease!;
+    _requireCurrent(l.date);
     final result = await remote.offlineCall('prepare');
+    _requireCurrent(l.date);
     final lines = List<Map<String, dynamic>>.from(result['lines'] as List);
     for (final item in items.where((i) => i.pickCategory == l.category)) {
       final matching = lines.where((row) => row['item_code'] == item.itemCode);
@@ -184,6 +233,7 @@ class MobileOrderRepositoryImpl
     required PickCategory category,
     required String pickerName,
   }) async {
+    _requireCurrent(date);
     final cached = await OfflineWorkspace.load(
       offlineKey(branch, date, category),
     );
@@ -223,7 +273,8 @@ class MobileOrderRepositoryImpl
       // A cached download is not proof that Store has not handed it to another device.
       // Only transport failures allow offline resume; server denials always fence it.
       try {
-        return await remote.resumeCategory();
+        final lease = await remote.resumeCategory();
+        return lease;
       } on PostgrestException catch (e) {
         if ({'PT409', '42501'}.contains(e.code)) {
           await cached.persist({...cached.data, 'blocked': true});
@@ -248,6 +299,7 @@ class MobileOrderRepositoryImpl
 
   @override
   Future<CategoryLease> renewCategory() async {
+    _requireCurrent(remote.activeLease!.date);
     if (_offline?.data['completed'] == true) return remote.activeLease!;
     try {
       return await remote.renewCategory();
@@ -263,6 +315,12 @@ class MobileOrderRepositoryImpl
   Future<void> releaseCategory() async {
     if (_offline != null) {
       final w = _offline!;
+      if (!_current(
+        DateTime.parse((w.data['lease'] as Map)['date'] as String),
+      )) {
+        await _detachExpired(w);
+        return;
+      }
       try {
         if (w.data['completed'] != true && w.data['blocked'] != true) {
           await _pauseOffline(w);
@@ -368,6 +426,7 @@ class MobileOrderRepositoryImpl
     required List<MobileOrderItem> items,
     required Map<String, PickedItem> picked,
   }) {
+    _requireCurrent(date);
     if (_offline != null) return _syncOffline();
     return remote.submitPickedItems(
       branch: branch,
@@ -381,8 +440,10 @@ class MobileOrderRepositoryImpl
 
   Future<void> _syncOffline() async {
     _checkOfflineAccount();
+    _requireCurrent(remote.activeLease!.date);
     final w = _offline!;
     final request = await w.freeze();
+    _requireCurrent(DateTime.parse((w.data['lease'] as Map)['date'] as String));
     final result = await remote.offlineCall(
       'sync',
       request: request['id'] as String,
@@ -400,7 +461,8 @@ class MobileOrderRepositoryImpl
     });
     if (result['completed'] == true) {
       final p = await SharedPreferences.getInstance();
-      await p.remove('offline_active:${currentSession?.user.id}');
+      final active = 'offline_active:${currentSession?.user.id}';
+      if (p.getString(active) == w.key) await p.remove(active);
     }
   }
 
@@ -446,6 +508,7 @@ class MobileOrderRepositoryImpl
     String? barcode,
     bool returned = false,
   }) async {
+    _requireCurrent(date);
     if (_offline != null) {
       _checkOfflineAccount();
       final item = _items.firstWhere((i) => i.itemCode == itemCode);
@@ -460,6 +523,7 @@ class MobileOrderRepositoryImpl
         }
         await _reopenUpdates(itemCode);
       }
+      _requireCurrent(date);
       return _offline!.act(action, item, qty, barcode, returned);
     }
     return remote.batchAction(
@@ -478,6 +542,8 @@ class MobileOrderRepositoryImpl
 
   Future<void> _reopenUpdates(String code) async {
     final w = _offline!;
+    final workDate = DateTime.parse((w.data['lease'] as Map)['date'] as String);
+    _requireCurrent(workDate);
     if (w.data['pending'] != null || w.data['blocked'] == true) {
       throw StateError('Check synchronization status before editing.');
     }
@@ -495,6 +561,7 @@ class MobileOrderRepositoryImpl
       await w.persist({...w.data, 'edit_open_pending': pending});
     }
     final prefs = await SharedPreferences.getInstance();
+    _requireCurrent(workDate);
     if (!await prefs.setString(
       'offline_active:${currentSession?.user.id}',
       w.key,
@@ -527,6 +594,7 @@ class MobileOrderRepositoryImpl
       }
       rethrow;
     }
+    _requireCurrent(workDate);
     final rows = List<Map<String, dynamic>>.from(result['lines'] as List);
     await w.persist({
       ...w.data,
@@ -536,6 +604,7 @@ class MobileOrderRepositoryImpl
       'edit_open_pending': null,
       'completed': false,
     });
+    _requireCurrent(workDate);
     if (!await prefs.setString(
       'offline_active:${currentSession?.user.id}',
       w.key,
@@ -550,8 +619,17 @@ class MobileOrderRepositoryImpl
     required DateTime date,
     required PickCategory category,
     required String pickerName,
-  }) {
-    if (_offline != null) return Future.value(_offline!.lines);
+  }) async {
+    if (_offline != null) {
+      _checkOfflineAccount();
+      final workspace = _offline!;
+      try {
+        await workspace.refreshBudgets(() => remote.offlineCall('prepare'));
+      } catch (e) {
+        if (!_transportFailure(e)) rethrow;
+      }
+      return workspace.lines;
+    }
     return remote.loadBatchPicks(
       branch: branch,
       date: date,

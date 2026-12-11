@@ -12,10 +12,12 @@ import 'batch_pick_dialog_test.dart' show FakeRepository, item, reserved;
 import 'pick_completion_test.dart' show product;
 
 class FlowBloc extends MobileOrderBloc {
-  FlowBloc(FakeRepository repo) : super(repo) {
+  FlowBloc(FakeRepository repo)
+    : super(repo, currentWorkDate: () => item.movementDate) {
     emit(
       MobileOrderState.initial().copyWith(
         status: MobileOrderStatus.picking,
+        date: item.movementDate,
         selectedBranch: 'TEST',
         pickerName: 'Picker',
         selectedCategory: item.pickCategory,

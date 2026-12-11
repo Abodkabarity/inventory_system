@@ -188,6 +188,21 @@ class FakeMonitorRepository implements PickingMonitorRepository {
 }
 
 void main() {
+  test(
+    'parallel verification is visible before preparation completion without unlocking export',
+    () {
+      const section = MonitorSection(
+        category: 'General',
+        required: 10,
+        uploaded: 2,
+        verification: {'phase': 'working', 'export_allowed': false},
+      );
+      expect(section.verificationLabel, 'Verification in progress');
+      expect(section.completed, isFalse);
+      expect(section.verificationExportAllowed, isFalse);
+      expect(section.verificationNeedsReview, isFalse);
+    },
+  );
   testWidgets(
     '9 PM starts a new cycle after an open branch review closes; midnight does not restart it',
     (tester) async {

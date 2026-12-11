@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../presentation/widgets/scanner_camera_error.dart';
 import '../presentation/widgets/picking_snack_bar.dart';
 import 'verification_controller.dart';
+import 'workspace_visuals.dart';
 import '../core/date_utils_uae.dart';
 
 const verificationTeal = Color(0xff087e8b);
@@ -51,11 +52,15 @@ class _VerificationPageState extends State<VerificationPage>
   }
 
   bool _wasFenced = false;
+  String? _lastClaim;
   void _ownershipChanged() {
-    if (c.fenced && !_wasFenced && mounted) {
+    if (mounted &&
+        ((c.fenced && !_wasFenced) ||
+            (_lastClaim != null && c.claim != _lastClaim))) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
     _wasFenced = c.fenced;
+    _lastClaim = c.claim;
   }
 
   Future<void> _start() async {
@@ -237,119 +242,225 @@ class _VerificationPageState extends State<VerificationPage>
         choices.add(value);
       }
     }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Container(
-            padding: const EdgeInsets.all(22),
-            decoration: _surface(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(
-                  Icons.badge_outlined,
-                  color: verificationTeal,
-                  size: 42,
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Who is scanning?',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xff102a43),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  c.hasWork
-                      ? 'Confirm your name to resume saved work, or choose a new person.'
-                      : 'Choose your own name or enter a new one before viewing branches.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Color(0xff526677),
-                    height: 1.5,
-                  ),
-                ),
-                if (choices.isNotEmpty) ...[
-                  const SizedBox(height: 22),
-                  const Text(
-                    'Choose your name',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final person in choices)
-                        ChoiceChip(
-                          label: Text(
-                            person,
-                            style: const TextStyle(color: Colors.black),
-                          ),
-                          selected:
-                              person.toLowerCase() ==
-                              name.text.trim().toLowerCase(),
-                          onSelected: identityLocked
-                              ? null
-                              : (_) => setState(() => name.text = person),
+    final compact =
+        MediaQuery.sizeOf(context).height < 740 ||
+        MediaQuery.viewInsetsOf(context).bottom > 0;
+    Widget continueButton() => WorkspacePrimaryButton(
+      label: 'Continue',
+      icon: choosingIdentity ? Icons.hourglass_top : Icons.arrow_forward,
+      onPressed:
+          identityLocked ||
+              name.text.trim().length < 2 ||
+              name.text.trim().length > 80
+          ? null
+          : confirmIdentity,
+    );
+    final form = WorkspaceEntrance(
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            const PharmacyBanner(height: 80),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+                  child: WorkspaceWavePanel(
+                    color: const Color(0xff98d6f2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Center(
+                          child: WorkspaceIcon(Icons.badge_outlined, size: 78),
                         ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 18),
-                TextField(
-                  controller: name,
-                  focusNode: nameFocus,
-                  enabled: !identityLocked,
-                  maxLength: 80,
-                  textCapitalization: TextCapitalization.words,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => confirmIdentity(),
-                  decoration: const InputDecoration(
-                    labelText: 'Verifier name',
-                    hintText: 'Enter your own name',
-                    prefixIcon: Icon(Icons.person_outline),
+                        const SizedBox(height: 24),
+                        const Text(
+                          'Who is scanning?',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 29,
+                            fontWeight: FontWeight.w800,
+                            color: workspaceNavy,
+                            letterSpacing: -.7,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            width: 36,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: workspaceTeal,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          c.hasWork
+                              ? 'Confirm your name to resume saved work, or choose a new person.'
+                              : 'Choose your own name or enter a new one before viewing branches.',
+                          style: const TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 16,
+                            color: workspaceMuted,
+                            height: 1.5,
+                          ),
+                        ),
+                        if (choices.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Choose your name',
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              color: workspaceNavy,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              for (final person in choices)
+                                ChoiceChip(
+                                  label: Text(person),
+                                  labelStyle: const TextStyle(
+                                    fontFamily: 'Roboto',
+                                    color: workspaceNavy,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  selectedColor: const Color(0xffc3eaff),
+                                  backgroundColor: Colors.white,
+                                  checkmarkColor: const Color(0xff008dc5),
+                                  side: BorderSide(
+                                    color:
+                                        person.toLowerCase() ==
+                                            name.text.trim().toLowerCase()
+                                        ? const Color(0xff8cd5f4)
+                                        : const Color(0xffc4d3e0),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  selected:
+                                      person.toLowerCase() ==
+                                      name.text.trim().toLowerCase(),
+                                  onSelected: identityLocked
+                                      ? null
+                                      : (_) =>
+                                            setState(() => name.text = person),
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        TextField(
+                          controller: name,
+                          focusNode: nameFocus,
+                          enabled: !identityLocked,
+                          maxLength: 80,
+                          textCapitalization: TextCapitalization.words,
+                          style: const TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 20,
+                            color: workspaceNavy,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (_) => confirmIdentity(),
+                          decoration: InputDecoration(
+                            labelText: 'Verifier name',
+                            hintText: 'Enter your own name',
+                            floatingLabelBehavior: FloatingLabelBehavior.always,
+                            filled: true,
+                            fillColor: const Color(0xffeef8ff),
+                            prefixIcon: const Icon(
+                              Icons.person_outline,
+                              color: workspaceNavy,
+                              size: 26,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 20,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: Color(0xffb2dcf5),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: Color(0xffb2dcf5),
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: workspaceTeal,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: identityLocked
+                              ? null
+                              : () {
+                                  setState(() => name.clear());
+                                  nameFocus.requestFocus();
+                                },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: workspaceNavy,
+                            backgroundColor: const Color(0xffe5f8f8),
+                            minimumSize: const Size(double.infinity, 52),
+                            side: const BorderSide(color: Colors.white),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          icon: const Icon(Icons.person_add_alt_1),
+                          label: const Text('New person'),
+                        ),
+                        const SizedBox(height: 24),
+                        if (!compact) continueButton(),
+                      ],
+                    ),
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: identityLocked
-                      ? null
-                      : () {
-                          setState(() => name.clear());
-                          nameFocus.requestFocus();
-                        },
-                  icon: const Icon(Icons.person_add_alt_1),
-                  label: const Text('New person'),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed:
-                      identityLocked ||
-                          name.text.trim().length < 2 ||
-                          name.text.trim().length > 80
-                      ? null
-                      : confirmIdentity,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: verificationTeal,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.all(17),
-                  ),
-                  icon: choosingIdentity
-                      ? const Icon(Icons.hourglass_top)
-                      : const Icon(Icons.arrow_forward),
-                  label: const Text('Continue'),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
+    );
+    return Column(
+      children: [
+        Expanded(child: form),
+        if (compact)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              child: continueButton(),
+            ),
+          ),
+      ],
     );
   }
 
@@ -419,6 +530,7 @@ class _VerificationPageState extends State<VerificationPage>
         content: Text(
           message,
           style: const TextStyle(
+            fontFamily: 'Roboto',
             color: Colors.white,
             fontWeight: FontWeight.w700,
           ),
@@ -479,7 +591,18 @@ class _VerificationPageState extends State<VerificationPage>
         },
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('Verification Scanning'),
+            title: const Text(
+              'Verification Scanning',
+              style: TextStyle(
+                fontFamily: 'Roboto',
+                color: workspaceNavy,
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            backgroundColor: const Color(0xfffbfdff),
+            surfaceTintColor: Colors.transparent,
+            centerTitle: true,
             leading: IconButton(
               tooltip: 'Work modes',
               onPressed: c.busy ? null : widget.onHome,
@@ -508,109 +631,119 @@ class _VerificationPageState extends State<VerificationPage>
                           ],
                         ),
                 )
-              : identityRequired
-              ? _identityStep()
-              : Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [verificationTeal, Color(0xff145a72)],
+              : WorkspaceBackdrop(
+                  child: identityRequired
+                      ? _identityStep()
+                      : w != null
+                      ? _workspace()
+                      : Column(
+                          children: [
+                            _summary(),
+                            if (c.busy)
+                              const LinearProgressIndicator(
+                                color: verificationTeal,
+                              ),
+                            Expanded(child: _directory()),
+                          ],
                         ),
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(
-                            color: verificationTeal.withValues(alpha: .22),
-                            offset: const Offset(0, 7),
-                            blurRadius: 14,
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.fact_check_outlined,
-                                color: Colors.white,
-                                size: 28,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  w == null
-                                      ? 'Independent product check'
-                                      : '${w['branch']} - ${w['category']}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            w == null
-                                ? 'Select a prepared section. Scan and enter what you count.'
-                                : '${c.counts.length} ${c.counts.length == 1 ? 'product' : 'products'} counted - ${w['verifier']}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed:
-                                c.busy ||
-                                    scanFlowOpen ||
-                                    c.uncertain ||
-                                    c.fenced
-                                ? null
-                                : () => setState(() {
-                                    name.text =
-                                        w?['verifier'] as String? ?? name.text;
-                                    identityConfirmed = false;
-                                  }),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                            ),
-                            icon: const Icon(
-                              Icons.manage_accounts_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              w == null
-                                  ? 'Scanning as ${name.text} - Change name'
-                                  : 'Change verifier',
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            c.connected
-                                ? 'Counts save on this device. Internet is needed to finish.'
-                                : 'Offline - Keep scanning. Saved counts stay on this device.',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (c.busy)
-                      const LinearProgressIndicator(color: verificationTeal),
-                    Expanded(child: w == null ? _directory() : _workspace()),
-                  ],
                 ),
         ),
       );
     },
   );
+  Widget _summary() {
+    final w = c.workspace;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+      child: WorkspaceWavePanel(
+        dark: true,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const WorkspaceIcon(Icons.fact_check_outlined, size: 56),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        w == null
+                            ? 'Independent product check'
+                            : "${w['branch']} - ${w['category']}",
+                        style: const TextStyle(
+                          fontFamily: 'Roboto',
+                          color: Colors.white,
+                          fontSize: 21,
+                          height: 1.25,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        w == null
+                            ? 'Select a section to start scanning.'
+                            : "${c.counts.length} ${c.counts.length == 1 ? 'product' : 'products'} counted - ${w['verifier']}",
+                        style: const TextStyle(
+                          fontFamily: 'Roboto',
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: c.busy || scanFlowOpen || c.uncertain || c.fenced
+                  ? null
+                  : () => setState(() {
+                      name.text = w?['verifier'] as String? ?? name.text;
+                      identityConfirmed = false;
+                    }),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                disabledForegroundColor: Colors.white54,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 10,
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'Roboto',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              icon: const Icon(Icons.manage_accounts_outlined, size: 22),
+              label: Text(
+                w == null
+                    ? 'Scanning as ${name.text} - Change name'
+                    : 'Change verifier',
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              c.connected
+                  ? 'Counts save on this device. Internet is needed to finish.'
+                  : 'Offline - Keep scanning. Saved counts stay on this device.',
+              style: const TextStyle(
+                fontFamily: 'Roboto',
+                color: Colors.white,
+                fontSize: 13,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _directory() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
     children: [
@@ -619,6 +752,7 @@ class _VerificationPageState extends State<VerificationPage>
         child: Text(
           workCycleLabel(DateTime.parse(c.date)),
           style: const TextStyle(
+            fontFamily: 'Roboto',
             color: Color(0xff526677),
             fontWeight: FontWeight.w600,
           ),
@@ -637,11 +771,15 @@ class _VerificationPageState extends State<VerificationPage>
               SizedBox(height: 12),
               Text(
                 'No sections ready for verification',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontFamily: 'Roboto',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               SizedBox(height: 8),
               Text(
-                'Completed uploads appear here automatically.',
+                'Branches appear automatically after batch reservation is ready.',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -658,6 +796,7 @@ class _VerificationPageState extends State<VerificationPage>
               Text(
                 b['branch'] as String,
                 style: const TextStyle(
+                  fontFamily: 'Roboto',
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: Colors.black,
@@ -678,7 +817,7 @@ class _VerificationPageState extends State<VerificationPage>
     final enabled =
         s['ready'] == true && (phase == 'available' || phase == 'stale');
     final label = s['ready'] != true
-        ? 'Preparation pending'
+        ? 'Reserving batches'
         : phase == 'completed'
         ? 'Scanning completed'
         : phase == 'working'
@@ -741,6 +880,7 @@ class _VerificationPageState extends State<VerificationPage>
               child: Text(
                 s['category'] as String,
                 style: const TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.black,
                   fontWeight: FontWeight.w700,
                 ),
@@ -751,6 +891,7 @@ class _VerificationPageState extends State<VerificationPage>
                 label,
                 textAlign: TextAlign.right,
                 style: TextStyle(
+                  fontFamily: 'Roboto',
                   color: color,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -790,173 +931,305 @@ class _VerificationPageState extends State<VerificationPage>
         ),
       );
     }
+    final counted = c.counts.reversed.toList(growable: false);
     return Column(
       children: [
-        if (c.fenced)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Ownership or prepared results changed. Keep these counts and contact Store.',
-              style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700),
-            ),
-          ),
-        if (c.fenced)
-          TextButton.icon(
-            onPressed: c.busy
-                ? null
-                : () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text(
-                          'Archive this device’s saved counts?',
-                        ),
-                        content: const Text(
-                          'Keep a local archive for Store review and return to available sections. Archived counts will not be uploaded automatically.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Keep archive and return'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok == true) await run(c.archiveFencedWork);
-                  },
-            icon: const Icon(Icons.archive_outlined),
-            label: const Text('Keep archive and return to sections'),
-          ),
-        if (c.uncertain)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text(
-              'Synchronization is pending. Retry the saved request before editing.',
-              style: TextStyle(
-                color: Colors.deepOrange,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+        if (c.busy) const LinearProgressIndicator(color: verificationTeal),
         Expanded(
-          child: c.counts.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.qr_code_scanner,
-                        size: 64,
-                        color: verificationTeal,
-                      ),
-                      SizedBox(height: 16),
-                      Text(
-                        'Ready for your first scan',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    _summary(),
+                    if (!c.preparationComplete && !c.uncertain && !c.fenced)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: const Color(0xfffff5e6),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.hourglass_top_rounded,
+                                color: Color(0xffa15b00),
+                                size: 21,
+                              ),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  VerificationController.waitingForPreparation,
+                                  style: TextStyle(
+                                    fontFamily: 'Roboto',
+                                    color: Color(0xff704200),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      SizedBox(height: 8),
-                      Text(
-                        'Scan a product, then enter the quantity you count.',
+                    if (c.fenced)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'Ownership or prepared results changed. Keep these counts and contact Store.',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            color: Colors.red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (c.fenced)
+                      TextButton.icon(
+                        onPressed: c.busy
+                            ? null
+                            : () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text(
+                                      'Archive this device’s saved counts?',
+                                    ),
+                                    content: const Text(
+                                      'Keep a local archive for Store review and return to available sections. Archived counts will not be uploaded automatically.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text(
+                                          'Keep archive and return',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) await run(c.archiveFencedWork);
+                              },
+                        icon: const Icon(Icons.archive_outlined),
+                        label: const Text(
+                          'Keep archive and return to sections',
+                        ),
+                      ),
+                    if (c.uncertain)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          'Synchronization is pending. Retry the saved request before editing.',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            color: Colors.deepOrange,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+
+                    if (c.counts.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 34,
+                        ),
+                        child: Column(
+                          children: [
+                            WorkspaceIcon(Icons.qr_code_scanner, size: 88),
+                            SizedBox(height: 24),
+                            Text(
+                              'Ready for your first scan',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Roboto',
+                                color: workspaceNavy,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.5,
+                              ),
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'Scan a product, then enter the quantity you count.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Roboto',
+                                fontSize: 16,
+                                height: 1.5,
+                                color: workspaceMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(20, 18, 20, 12),
+                        child: Text(
+                          'Counted products',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            color: workspaceNavy,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: c.counts.length,
-                  itemBuilder: (context, i) {
-                    final row = c.counts.reversed.toList()[i];
-                    final p = c.products.firstWhere(
-                      (p) => p.code == row['item_code'],
-                    );
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: _surface(),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 6,
-                          ),
-                          leading: const CircleAvatar(
-                            backgroundColor: Color(0xffe4f5f2),
-                            child: Icon(Icons.check, color: verificationTeal),
-                          ),
-                          title: Text(
-                            p.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: Text(p.code),
-                          trailing: Text(
-                            "${row['qty']} BOX",
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              color: verificationTeal,
-                            ),
-                          ),
-                          onTap: c.busy || c.fenced || c.uncertain
-                              ? null
-                              : () => edit(
-                                  p,
-                                  row['barcode'] as String,
-                                  replace: true,
-                                ),
-                        ),
-                      ),
-                    );
-                  },
+                  ],
                 ),
+              ),
+              SliverList.builder(
+                itemCount: counted.length,
+                itemBuilder: (context, index) =>
+                    _countedProduct(counted[index]),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            ],
+          ),
         ),
         SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xfff5fbff).withValues(alpha: .98),
+              border: const Border(top: BorderSide(color: Color(0xffe2eef4))),
+            ),
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!c.uncertain && !c.fenced)
-                  FilledButton.icon(
+                  WorkspacePrimaryButton(
+                    label: 'Scan product',
+                    icon: Icons.qr_code_scanner,
                     onPressed: c.busy || scanFlowOpen ? null : scan,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: verificationTeal,
-                      padding: const EdgeInsets.all(17),
-                    ),
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan product'),
                   ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed: c.busy || (c.fenced && !c.uncertain)
+                  key: const ValueKey('verification-finish'),
+                  onPressed:
+                      c.busy ||
+                          (c.fenced && !c.uncertain) ||
+                          (!c.canFinish && !c.uncertain)
                       ? null
                       : () => finish(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: workspaceTeal,
+                    disabledForegroundColor: const Color(0xff9299a3),
+                    side: BorderSide(
+                      color: c.canFinish || c.uncertain
+                          ? workspaceTeal
+                          : const Color(0xffc8d3dc),
+                    ),
+                    minimumSize: const Size(double.infinity, 50),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: 'Roboto',
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(26),
+                    ),
+                  ),
                   icon: Icon(c.uncertain ? Icons.sync : Icons.task_alt),
                   label: Text(
                     c.uncertain
                         ? 'Retry saved synchronization'
                         : 'Scanning is done',
+                    textAlign: TextAlign.center,
                   ),
                 ),
                 if (!c.uncertain && !c.fenced)
                   TextButton(
                     onPressed: c.busy ? null : () => finish(leave: true),
-                    child: const Text('Save online and release section'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: workspaceNavy,
+                      minimumSize: const Size(double.infinity, 48),
+                      textStyle: const TextStyle(
+                        fontFamily: 'Roboto',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text(
+                      'Save online and release section',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _countedProduct(Map<String, dynamic> row) {
+    final p = c.products.firstWhere((p) => p.code == row['item_code']);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      decoration: _surface(),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 10,
+          ),
+          leading: const CircleAvatar(
+            backgroundColor: Color(0xffe4f5f2),
+            child: Icon(Icons.check, color: verificationTeal),
+          ),
+          title: Text(
+            p.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Roboto',
+              color: workspaceNavy,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              p.code,
+              style: const TextStyle(
+                fontFamily: 'Roboto',
+                color: workspaceMuted,
+              ),
+            ),
+          ),
+          trailing: Text(
+            "${row['qty']} BOX",
+            style: const TextStyle(
+              fontFamily: 'Roboto',
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
+              color: verificationTeal,
+            ),
+          ),
+          onTap: c.busy || c.fenced || c.uncertain
+              ? null
+              : () => edit(p, row['barcode'] as String, replace: true),
+        ),
+      ),
     );
   }
 }
@@ -999,7 +1272,11 @@ class _CountDialogState extends State<_CountDialog> {
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     title: Text(
       widget.product.name,
-      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+      style: const TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+      ),
     ),
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -1215,6 +1492,7 @@ class _BlindScannerPageState extends State<BlindScannerPage> {
                         const Text(
                           'Scan, count, continue',
                           style: TextStyle(
+                            fontFamily: 'Roboto',
                             fontSize: 21,
                             fontWeight: FontWeight.w800,
                           ),
@@ -1230,6 +1508,7 @@ class _BlindScannerPageState extends State<BlindScannerPage> {
                           builder: (_, _) => Text(
                             '${widget.controller.counts.length} products counted',
                             style: const TextStyle(
+                              fontFamily: 'Roboto',
                               color: verificationTeal,
                               fontWeight: FontWeight.w700,
                             ),

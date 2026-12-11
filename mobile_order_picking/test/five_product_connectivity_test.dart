@@ -65,10 +65,12 @@ class FiveRepo extends FakeRepository {
 }
 
 class FiveBloc extends MobileOrderBloc {
-  FiveBloc(FiveRepo super.r) {
+  FiveBloc(FiveRepo super.r)
+    : super(currentWorkDate: () => product('P1').movementDate) {
     emit(
       MobileOrderState.initial().copyWith(
         status: MobileOrderStatus.picking,
+        date: product('P1').movementDate,
         selectedBranch: 'TEST',
         pickerName: 'Picker',
         selectedCategory: PickCategory.medicine,

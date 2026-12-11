@@ -26,6 +26,55 @@ class _PickListPageState extends State<PickListPage> {
   final query = TextEditingController();
   bool scanning = false;
   bool working = false;
+  bool uploadConfirming = false;
+
+  Future<void> _upload(
+    MobileOrderState workspace, {
+    required bool finishing,
+  }) async {
+    if (uploadConfirming ||
+        working ||
+        scanning ||
+        workspace.busyMessage.isNotEmpty ||
+        workspace.leaseLost) {
+      return;
+    }
+    final bloc = context.read<MobileOrderBloc>();
+    setState(() => uploadConfirming = true);
+    try {
+      if (finishing) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            title: const Text('Finish preparation?'),
+            content: const Text(
+              'Confirm this section is fully prepared. Upload the saved results and allow the verifier to finish scanning.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep preparing'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.blue,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Finish & upload'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+      }
+      if (_currentWorkspace(workspace)) bloc.add(CategorySubmitted());
+    } finally {
+      if (mounted) setState(() => uploadConfirming = false);
+    }
+  }
 
   bool _currentWorkspace(MobileOrderState workspace) {
     if (!mounted) return false;
@@ -283,7 +332,7 @@ class _PickListPageState extends State<PickListPage> {
       bottomNavigationBar: BlocBuilder<MobileOrderBloc, MobileOrderState>(
         builder: (context, state) {
           final sending = state.busyMessage.isNotEmpty;
-          final busy = sending || working || scanning;
+          final busy = sending || working || scanning || uploadConfirming;
           final pickedCount = state.visibleItems
               .where((e) => state.batchPicks[e.itemCode]?.confirmed == true)
               .length;
@@ -293,6 +342,9 @@ class _PickListPageState extends State<PickListPage> {
           final pendingCount = state.visibleItems
               .where((i) => state.batchPicks[i.itemCode]?.status == 'confirmed')
               .length;
+          final finishing =
+              state.visibleItems.isNotEmpty &&
+              pickedCount == state.visibleItems.length;
           final updating = state.batchPicks.values.any(
             (l) => l.pendingUpdate && !l.uploaded,
           );
@@ -301,9 +353,7 @@ class _PickListPageState extends State<PickListPage> {
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
               child: ElevatedButton.icon(
                 onPressed: pendingUpload && !busy
-                    ? () => context.read<MobileOrderBloc>().add(
-                        CategorySubmitted(),
-                      )
+                    ? () => _upload(state, finishing: finishing)
                     : null,
                 icon: sending
                     ? const SizedBox(
@@ -321,7 +371,9 @@ class _PickListPageState extends State<PickListPage> {
                       : pickedCount > 0 && !pendingUpload
                       ? 'Uploaded'
                       : pickedCount > 0
-                      ? updating
+                      ? finishing
+                            ? 'Finish & upload ($pendingCount)'
+                            : updating
                             ? 'Upload updates ($pendingCount)'
                             : 'Upload completed items ($pendingCount)'
                       : 'Complete at least one item',

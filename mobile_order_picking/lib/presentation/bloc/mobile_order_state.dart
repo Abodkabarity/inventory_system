@@ -27,6 +27,10 @@ class MobileOrderState extends Equatable {
   final CategoryLease? categoryLease;
   final bool leaseLost;
   final bool? liveConnected;
+  final bool? serverReachable;
+  String get liveConnectionLabel => serverReachable == true
+      ? 'Connected. Live updates are reconnecting.'
+      : 'Live updates are reconnecting. Refresh to check the connection.';
   final Map<String, List<String>> viewers;
 
   List<String> processingPickers(String branch) =>
@@ -76,6 +80,7 @@ class MobileOrderState extends Equatable {
     this.categoryLease,
     this.leaseLost = false,
     this.liveConnected,
+    this.serverReachable,
     this.viewers = const {},
   });
 
@@ -170,6 +175,7 @@ class MobileOrderState extends Equatable {
     bool clearLease = false,
     bool? leaseLost,
     bool? liveConnected,
+    bool? serverReachable,
     Map<String, List<String>>? viewers,
   }) {
     return MobileOrderState(
@@ -192,6 +198,7 @@ class MobileOrderState extends Equatable {
       categoryLease: clearLease ? null : categoryLease ?? this.categoryLease,
       leaseLost: leaseLost ?? this.leaseLost,
       liveConnected: liveConnected ?? this.liveConnected,
+      serverReachable: serverReachable ?? this.serverReachable,
       viewers: viewers ?? this.viewers,
     );
   }
@@ -215,6 +222,7 @@ class MobileOrderState extends Equatable {
     categoryLease,
     leaseLost,
     liveConnected,
+    serverReachable,
     viewers,
   ];
 }

@@ -37,12 +37,17 @@ class SupabaseVerificationGateway implements VerificationGateway {
     stream = StreamController<void>(
       onListen: () {
         channel = client.channel(
-          'mobile-pick-live:$date',
-          opts: RealtimeChannelConfig(private: true, key: const Uuid().v4()),
+          'mobile-verify-live:$date',
+          opts: RealtimeChannelConfig(
+            private: true,
+            enabled: true,
+            key: const Uuid().v4(),
+          ),
         );
         for (final table in [
           'mobile_pick_category_status',
           'mobile_pick_verification_status',
+          'mobile_pick_reservation_updates',
         ]) {
           channel!.onPostgresChanges(
             event: PostgresChangeEvent.all,
@@ -83,6 +88,8 @@ class BlindProduct {
 
 class VerificationController extends ChangeNotifier {
   final VerificationGateway gateway;
+  // Mobile is current-cycle only; Store's history/review behavior stays separate.
+  final String Function()? activeCycleDate;
   String date;
   SharedPreferences? _prefs;
   String client = '', message = '';
@@ -93,10 +100,48 @@ class VerificationController extends ChangeNotifier {
   Map<String, List<BlindProduct>> _index = {};
   Object? _indexedCatalog;
   bool _savingCount = false;
+  bool? _preparationComplete;
+  Future<void>? _aligning;
   bool _foreground = true;
   StreamSubscription<void>? _live;
   Timer? _coalesce, _heartbeat, _cycleBoundary;
-  VerificationController(this.gateway, this.date);
+  VerificationController(this.gateway, this.date, {this.activeCycleDate});
+  bool get _expired =>
+      activeCycleDate != null && workDate != activeCycleDate!();
+  void _requireCurrentCycle() {
+    if (_expired) {
+      throw StateError(
+        'This work cycle has ended. Open the current work cycle.',
+      );
+    }
+  }
+
+  Future<void> _alignCycle() async {
+    if (_aligning != null) return _aligning;
+    final task = _alignCycleOnce();
+    _aligning = task;
+    try {
+      await task;
+    } finally {
+      _aligning = null;
+    }
+  }
+
+  Future<void> _alignCycleOnce() async {
+    if (activeCycleDate == null) return;
+    final current = activeCycleDate!();
+    if (date != current) {
+      date = current;
+      branches = [];
+      if (_live != null) await _watch();
+    }
+    if (workspace != null && _expired && !busy && !_savingCount) {
+      await _save(null, archiveExpired: true);
+      fenced = false;
+      message = 'A new work cycle has started.';
+    }
+  }
+
   String get _key => 'blind-verification-v1:${gateway.account}';
   List<BlindProduct> get products => ((workspace?['catalog'] as List?) ?? [])
       .map((j) => BlindProduct(Map<String, dynamic>.from(j as Map)))
@@ -105,6 +150,11 @@ class VerificationController extends ChangeNotifier {
       List<Map<String, dynamic>>.from(workspace?['counts'] as List? ?? []);
   bool get uncertain => workspace?['pending'] != null;
   bool get hasWork => workspace != null;
+  bool get preparationComplete =>
+      _preparationComplete ?? workspace?['preparation_complete'] == true;
+  bool get canFinish => preparationComplete && claim != null && !fenced;
+  static const waitingForPreparation =
+      'Preparation is in progress. Keep scanning. Finish unlocks after the preparer confirms and uploads the full section.';
   String get workDate => workspace?['movement_date'] as String? ?? date;
   String? get claim => workspace?['claim_id'] as String?;
   num quantity(String code) =>
@@ -124,8 +174,10 @@ class VerificationController extends ChangeNotifier {
     final saved = _prefs!.getString(_key);
     if (saved != null) {
       workspace = Map<String, dynamic>.from(jsonDecode(saved) as Map);
+      _preparationComplete = workspace?['preparation_complete'] as bool?;
       _buildIndex();
     }
+    await _alignCycle();
     await _watch();
     _heartbeat = Timer.periodic(
       const Duration(minutes: 1),
@@ -171,7 +223,26 @@ class VerificationController extends ChangeNotifier {
     }
   }
 
-  Future<void> _save(Map<String, dynamic>? next) async {
+  Future<void> _save(
+    Map<String, dynamic>? next, {
+    bool archiveExpired = false,
+  }) async {
+    if (activeCycleDate != null &&
+        (next ?? workspace) != null &&
+        (next ?? workspace)!['movement_date'] != activeCycleDate!()) {
+      archiveExpired = true;
+    }
+    if (archiveExpired) {
+      final evidence = next ?? workspace;
+      if (evidence != null &&
+          !await _prefs!.setString(
+            '$_key:archive:${const Uuid().v4()}',
+            jsonEncode(evidence),
+          )) {
+        throw StateError('Could not close the previous work cycle. Retry.');
+      }
+      next = null;
+    }
     final ok = next == null
         ? await _prefs!.remove(_key)
         : await _prefs!.setString(_key, jsonEncode(next));
@@ -179,6 +250,9 @@ class VerificationController extends ChangeNotifier {
       throw StateError(
         'Could not save on this device. Your previous count is unchanged.',
       );
+    }
+    if (next == null || workspace?['claim_id'] != next['claim_id']) {
+      _preparationComplete = next?['preparation_complete'] as bool?;
     }
     workspace = next;
     _buildIndex();
@@ -201,16 +275,20 @@ class VerificationController extends ChangeNotifier {
 
   List<BlindProduct> lookup(String barcode) =>
       _index[_normalizeBarcode(barcode).toLowerCase()] ?? [];
-  Map<String, dynamic> _params(String action) => {
-    'p_action': action,
-    'p_branch': workspace!['branch'],
-    'p_date': workDate,
-    'p_category': workspace!['category'],
-    'p_verifier': workspace!['verifier'],
-    'p_client': client,
-    'p_claim': claim,
-    'p_generation': workspace!['generation'],
-  };
+  Map<String, dynamic> _params(String action) {
+    _requireCurrentCycle();
+    return {
+      'p_action': action,
+      'p_branch': workspace!['branch'],
+      'p_date': workDate,
+      'p_category': workspace!['category'],
+      'p_verifier': workspace!['verifier'],
+      'p_client': client,
+      'p_claim': claim,
+      'p_generation': workspace!['generation'],
+    };
+  }
+
   Future<void> refresh() async {
     if (!_foreground) return;
     if (_reading || _disposed) {
@@ -219,11 +297,17 @@ class VerificationController extends ChangeNotifier {
     }
     _reading = true;
     try {
+      await _alignCycle();
       final data = Map<String, dynamic>.from(
         await gateway.rpc('mobile_verify_directory', {'p_date': date}) as Map,
       );
       branches = List<Map<String, dynamic>>.from(data['branches'] as List);
       final current = data['movement_date'] as String;
+      if (activeCycleDate != null && current != activeCycleDate!()) {
+        branches = [];
+        await _alignCycle();
+        return;
+      }
       if (date != current) {
         date = current;
         await _watch();
@@ -243,6 +327,9 @@ class VerificationController extends ChangeNotifier {
         final own = sections
             .where((s) => s['category'] == workspace!['category'])
             .firstOrNull;
+        if (own != null && own['preparation_complete'] is bool) {
+          _preparationComplete = own['preparation_complete'] as bool;
+        }
         if (own != null &&
             (own['phase'] != 'working' ||
                 own['verifier'] != workspace!['verifier'])) {
@@ -262,6 +349,8 @@ class VerificationController extends ChangeNotifier {
   }
 
   Future<void> acquire(String branch, String category, String verifier) async {
+    await _alignCycle();
+    _requireCurrentCycle();
     if (busy || hasWork) return;
     await _run(() async {
       // Persist claim intent first: a lost response is resumed with this device/name.
@@ -275,11 +364,13 @@ class VerificationController extends ChangeNotifier {
         'claim_pending': true,
       };
       await _save(intent);
+      if (workspace == null) return;
       await resumeClaim();
     });
   }
 
   Future<void> resumeClaim() async {
+    _requireCurrentCycle();
     final j = Map<String, dynamic>.from(
       await gateway.rpc('mobile_verify', {
             'p_action': 'claim',
@@ -312,6 +403,7 @@ class VerificationController extends ChangeNotifier {
   }
 
   Future<void> heartbeat() async {
+    await _alignCycle();
     if (_disposed ||
         !_foreground ||
         !hasWork ||
@@ -322,9 +414,16 @@ class VerificationController extends ChangeNotifier {
         fenced) {
       return;
     }
+    if (_expired) return;
     _heartbeating = true;
     try {
-      await gateway.rpc('mobile_verify', _params('heartbeat'));
+      final originalClaim = claim;
+      final response = await gateway.rpc('mobile_verify', _params('heartbeat'));
+      if (claim == originalClaim &&
+          response is Map &&
+          response['preparation_complete'] is bool) {
+        _preparationComplete = response['preparation_complete'] as bool;
+      }
       connected = true;
     } on PostgrestException catch (e) {
       if (e.code == 'PT409' || e.code == '42501') {
@@ -347,6 +446,7 @@ class VerificationController extends ChangeNotifier {
     num qty, {
     bool replace = false,
   }) async {
+    _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError(
         'This scan is locked. Recover synchronization or contact Store.',
@@ -367,10 +467,12 @@ class VerificationController extends ChangeNotifier {
       await _save({...workspace!, 'counts': rows});
     } finally {
       _savingCount = false;
+      await _alignCycle();
     }
   }
 
   Future<void> removeCount(String code) async {
+    _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError(
         'This scan is locked. Recover synchronization or contact Store.',
@@ -383,10 +485,12 @@ class VerificationController extends ChangeNotifier {
       await _save({...workspace!, 'counts': rows});
     } finally {
       _savingCount = false;
+      await _alignCycle();
     }
   }
 
   Future<void> restartCounts() async {
+    _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError('Recover this scan before starting again.');
     }
@@ -401,10 +505,18 @@ class VerificationController extends ChangeNotifier {
       await _save({...workspace!, 'counts': <Map<String, dynamic>>[]});
     } finally {
       _savingCount = false;
+      await _alignCycle();
     }
   }
 
   Future<void> synchronize({bool leave = false}) async {
+    _requireCurrentCycle();
+    if (!leave &&
+        !uncertain &&
+        workspace?['claim_pending'] != true &&
+        !canFinish) {
+      throw StateError(waitingForPreparation);
+    }
     if (_savingCount) return;
     await _run(() async {
       if (workspace?['claim_pending'] == true) {
@@ -419,6 +531,7 @@ class VerificationController extends ChangeNotifier {
         };
         await _save({...workspace!, 'pending': p});
       }
+      if (workspace == null) return;
       final frozen = Map<String, dynamic>.from(workspace!['pending'] as Map);
       await gateway.rpc('mobile_verify', frozen);
       // If disk cleanup fails, the identical receipt is recoverable next time.
@@ -438,6 +551,12 @@ class VerificationController extends ChangeNotifier {
       await action();
       connected = true;
     } on PostgrestException catch (e) {
+      if (e.code == 'PT425' && workspace?['pending']?['p_action'] == 'finish') {
+        // A definitive early-finish refusal did not commit a receipt. Let the
+        // verifier keep counting instead of trapping them in synchronization.
+        await _save({...workspace!, 'pending': null});
+        _preparationComplete = false;
+      }
       if (workspace?['claim_pending'] == true &&
           ['PT409', '42501', '22023'].contains(e.code)) {
         await _save({...workspace!, 'claim_rejected': true});
@@ -453,6 +572,7 @@ class VerificationController extends ChangeNotifier {
       rethrow;
     } finally {
       busy = false;
+      await _alignCycle();
       changed();
     }
   }

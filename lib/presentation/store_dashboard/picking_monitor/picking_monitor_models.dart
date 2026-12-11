@@ -68,10 +68,10 @@ class MonitorSection {
       !verificationExportAllowed &&
       (verification['phase'] == 'completed' ||
           verification['phase'] == 'stale');
-  String get verificationLabel => !completed
-      ? 'Awaiting preparation'
-      : verification['phase'] == 'working'
+  String get verificationLabel => verification['phase'] == 'working'
       ? 'Verification in progress'
+      : !completed
+      ? 'Awaiting preparation'
       : verification['phase'] == 'stale'
       ? 'Verification needs review'
       : verification['phase'] == 'completed'

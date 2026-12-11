@@ -1,5 +1,172 @@
 # Project instructions
 
+## Requested Release 1.0.8+9 and master publication — 2026-12-11
+
+- User explicitly requested publishing these picking updates to master and a new
+  Release APK, superseding the earlier no-build instruction for this update.
+  Built from the clean picking-update-20261211 checkout on master b4ffdc7.
+- APK: exports/mobile_order_picking_1.0.8+9_20261211.apk, 70,397,515 bytes, SHA256
+  a641f5aa37fb5655eccad5e996cc727b0a0046e9613589f4683e314eed8509b8.
+  Existing signing identity matches 1.0.7+8. Actual APK version/package, three
+  ABIs, permissions, ZIP, three ML Kit constructors, five launcher icon pixel
+  comparisons and AOT feature checks passed. No physical handset/camera test.
+- All 110 mobile and 37 Store tests plus scoped analysis passed in the exact
+  publication checkout. Clean Android and Web Release builds succeeded. Preserve
+  current-cycle, parallel scan/finish gates, receipt/ownership and retained budget
+  fixes, shared static visual helpers and desktop Save label.
+- Publication scope excludes unrelated work, protected Recall/Online changes,
+  workflows, credentials, outputs, reports/demo data and APKs. Preserve pre-push
+  guards and the shared development index. No DB/report/order write in this task.
+  See docs/mobile_release_1_0_8_20261211.md and
+  docs/picking_publication_20261211.md. Future unrelated APKs require a request.
+
+
+## Desktop verification and mobile preparation refresh — 2026-12-11
+
+- User supplied desktop identity/directory/scanner references and a mobile Order
+  Preparation reference. Updated these surfaces with a consistent light pharmacy
+  palette, native wave artwork, clearer typography, compact header metadata and
+  raised branch/scan panels. Preserve name-first entry, two desktop branch cards
+  per row where space permits and fully-scanned branches last in verification.
+- Desktop quantity action must say Save for both new and edited counts. Finish
+  remains separate in the header. Preserve exact barcode matching, clear/delete,
+  green five-second success notices, focus recovery, blind quantities, BOX only,
+  saved receipts and finish-after-full-preparation-upload gate.
+- Shared static visual helpers moved to picking_verification/workspace_visuals.dart;
+  the mobile verification path reexports them. No new asset/network/dependency or
+  server work. Mobile preparation connection badges retain live state, rather
+  than hard-coding the reference image's Reconnecting message.
+- 110 mobile and 37 Store tests passed; focused analysis clean. Desktop zoom/
+  narrow layout and mobile large text/keyboard/focus tests passed. Updated
+  fixture-based visual goldens inspected; no physical device/camera test.
+  See docs/design/store_verification_refresh_20261211.md.
+- Source only: no backend changes/order writes, Release/APK, push or publication.
+
+## Mobile workspace/verification visual refresh — 2026-12-11
+
+- User supplied three design references for work selection, verifier identity and
+  active mobile scanning. Applied frontend-skill with pale pharmacy-blue/teal
+  surfaces, navy type, static native pharmacy/wave artwork, raised action cards
+  and explicit scan controls. Keep all UI English and colored filled buttons
+  white foreground; dialog preferences remain unchanged.
+- Identity remains before branches. Short screens/keyboard keep Continue pinned;
+  preserve the form's widget ancestry so keyboard transitions do not drop focus.
+  Active summary/status/counts scroll above a safe-area action footer. Saved rows
+  remain lazy via SliverList, with no repeating animation, blur or asset/network
+  dependency. Reduced-motion settings suppress entry motion.
+- All 109 mobile tests passed; final palette targeted checks and scoped analysis
+  passed. New responsive checks cover 320x568, 1.4 text scale, keyboard/focus and
+  gated finish. Updated four visual goldens were inspected. No physical device
+  camera test. See docs/design/mobile_verification_refresh_20261211.md.
+- This changes mobile presentation only. Keep blind data, local persistence,
+  claims, receipt recovery, preparation-complete finish gating and confirmations.
+  No backend writes, APK/Release build, Git push or web publication this task.
+
+## Verified-ledger cycle reset and connection repair — 2026-12-11
+
+- User required old-cycle reservations to stop consuming the next verified
+  `stk_ledger_batch` report. This supersedes older instructions retaining old
+  physical commitments/offline pins against a later cycle's fresh snapshot.
+  Installed `20261211061849_mobile_verified_ledger_cycle_reset.sql`: earlier-cycle
+  allocations/retained budgets have zero effective consumption after verified
+  later-cycle publication. Preserve history/receipts; no retirement at midnight,
+  elapsed time, failed upload or same-cycle replacement. Retired-cycle edits are
+  fenced; exact immutable operation receipts still replay.
+- Existing bounded worker may only grow current reserved downloaded capacity,
+  preserving batches, owned revisions and frozen offline uploads. Confirmed and
+  uploaded physical results remain untouched. Opening/resuming/explicit Refresh
+  merges monotonic budget growth locally while preserving saved counts and dirty
+  rows; never rewrite frozen sync/edit/leave payloads or add per-scan network work.
+- Installed `20261211062825_mobile_realtime_role_channels.sql`. Preparation,
+  verification and monitor use separate date topics so same-client subscriptions
+  cannot close each other. Observer Presence access remains read-only and limited
+  to active Store/Inventory users. Preparation retries failed joins with bounded
+  backoff and fresh auth, cancels timers on exit and retries on foreground return.
+  HTTP reachability and Realtime state are separate; do not infer internet loss
+  from a closed channel. UI says Reserved for device with a lock icon; raw server
+  ownership and guarded Store handoff remain unchanged.
+- Activation preserved seven business-table hashes and 430 other function
+  definitions. Existing worker completed all 58 current sections / 3,782 items,
+  with no errors, duplicates, allocation-total mismatch or overallocated batch.
+  Historical effective consumption is zero; Ayla / BOBBI now has 1 of required 1.
+  All 105 mobile and 36 Store tests passed, plus disposable SQL and actual SDK
+  loopback retry/topic tests; focused analysis clean. No physical-device test.
+- Latest user instruction: fix first, do not send/build an APK now. Backend fixes
+  are active, UI/source local. Existing Release 1.0.7+8 does not include these
+  repairs. No Git push/web publication this task. Details/evidence:
+  docs/mobile_cycle_and_connection_repair_20261211.md and
+  outputs/cycle_reservation_reset_20261211/.
+
+## Mobile Release 1.0.7+8 — explicitly requested 2026-12-11
+
+- User requested a new Release APK with all current mobile changes for testing.
+  Built `exports/mobile_order_picking_1.0.7+8_20261211.apk`, 70,299,207 bytes,
+  SHA256 `cba6a0761bf4e1d0cc2d1990ae14f8ee12663d363af001baa4b05c832adccc0a`.
+- Includes current-cycle startup/rollover and parallel blind scanning after batch
+  readiness, with Finish & upload confirmation and Scanning is done gating after
+  full preparation upload, plus earlier retained Qty/zero/offline/identity fixes.
+- All 99 mobile tests passed. Actual APK version/code8/package, ZIP integrity,
+  permissions/three ABIs, three ML Kit public no-arg constructors, all five custom
+  icon pixels and new AOT messages in all ABIs verified. Signing matches 1.0.6+7;
+  existing signing keys/configuration were preserved.
+- Evidence in outputs/mobile_release_1_0_7_20261211/; documentation:
+  docs/mobile_release_1_0_7_20261211.md. No physical camera test, backend writes,
+  web build/publication, Git push or app-store publication. Future APKs still
+  require an explicit request.
+
+## Parallel blind scanning after batch reservation — installed 2026-12-11
+
+- User now permits scanning before preparation upload, independently per section
+  once batches are ready. This supersedes the older full-upload start gate and
+  mutual exclusion between a preparer and an independent verifier. Keep same-human
+  rejection in both claim orders, exclusive claims within each role, blind Qty,
+  offline counts, immutable receipts and handoff fencing.
+- Installed `20261211093841_mobile_parallel_verification.sql`. Three private read
+  helpers and seven modified functions; 428 unrelated function hashes unchanged.
+  Preparation changes preserve a working verifier; final comparison uses the
+  authoritative fully uploaded snapshot. Finished approvals still invalidate on
+  corrections. Early finish is refused by the server, not only disabled in UI.
+- Mobile final upload requires Finish & upload confirmation. Mobile and desktop
+  Scanning is done unlock only after the full preparation upload and no active
+  preparation offline pin. Waiting message permits continued counting. Metadata
+  Realtime includes reservation readiness; no per-scan RPC, new polling or cron.
+- A definitive PT425 early-finish rejection clears only that rejected pending
+  intent, keeping counts editable; uncertain transport errors preserve the exact
+  frozen request. Partial save/release and later verifier continuation work before
+  preparation completion. Current-cycle rollover policy above remains intact.
+- Activation preserved 13,506 lines, 9,732 allocations, 17 preparation claims,
+  two verifications, eight verification receipts and 100 picking receipts. One
+  CRLF transport failure rolled back fully before successful LF-normalized retry.
+  No real branch test writes; source/worker/Submit/import/Transfer/ERP guards intact.
+- Disposable SQL concurrency checks, 99 mobile tests and 36 Store tests passed, with analysis and
+  read-only live checks in outputs/parallel_verification_20261211/. Live directory
+  had 28 branches / 56 ready sections before any current-cycle preparation upload;
+  median five-read round trip 191 ms, database execution ~22 ms. No new advisor
+  findings. See docs/mobile_parallel_verification_20261211.md.
+- UI source remains local. No Release build, APK, Git push or web publication.
+
+## Mobile current-cycle-only startup — 2026-12-11
+
+- User requires old mobile orders to disappear when the UAE 9 PM work cycle
+  ends; no earlier-cycle continuation UI. This supersedes older mobile date
+  picker/previous-cycle resume instructions. Server history remains unchanged.
+- Startup detaches the expired active preparation pointer before resume or any
+  frozen request recovery. Keep private original evidence but never edit/replay
+  it into the new cycle. Acquisition, Qty, upload and renewal enforce the current
+  closing-day date; same-cycle offline resume and ownership checks remain intact.
+- Foreground resume and one 9 PM timer reset the visible workspace before I/O;
+  fence old dialogs/responses. Late uploads may only remove their own active
+  pointer. Remove the mobile historical-date selector. Do not release server
+  batch allocations as a side effect of opening or expiring the mobile UI.
+- Mobile verification opts into shared activeCycleDate; expired counts/frozen
+  requests are archived privately and removed from active scanning without old
+  RPC replay. Store's default shared-controller behavior stays unchanged.
+- Full mobile suite: 94 passed; Store monitor/shared verification: 34 passed.
+  Evidence and analysis logs: outputs/mobile_startup_cycle_20261211/; details:
+  docs/mobile_work_cycle_rollover_20261211.md. No backend activation, Release,
+  Git push or publication; a future APK still requires an explicit request.
+
+
 ## Picking and verification publication — authorized 2026-12-10
 
 - User explicitly requested uploading the completed picking/scanning changes to

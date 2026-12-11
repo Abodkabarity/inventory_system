@@ -342,12 +342,34 @@ class MobileOrderRemoteDataSource {
   Stream<PickingLiveUpdate> watchBranches(DateTime date) {
     late StreamController<PickingLiveUpdate> controller;
     RealtimeChannel? channel;
+    Timer? retry;
+    bool stopped = false;
+    int failures = 0;
+    late Future<void> Function() connect;
+    void scheduleRetry() {
+      if (stopped || retry != null) return;
+      const delays = [5, 15, 30, 60];
+      final delay = delays[failures.clamp(0, delays.length - 1)];
+      failures++;
+      retry = Timer(Duration(seconds: delay), () {
+        retry = null;
+        if (!stopped) unawaited(connect());
+      });
+    }
+
     void send(PickingLiveUpdate event) {
       if (!controller.isClosed) controller.add(event);
     }
 
-    controller = StreamController<PickingLiveUpdate>(
-      onListen: () {
+    connect = () async {
+      if (stopped) return;
+      final previous = channel;
+      if (_liveChannel == previous) _liveChannel = null;
+      if (previous != null) await client.removeChannel(previous);
+      try {
+        final token = client.auth.currentSession?.accessToken;
+        if (token != null) await client.realtime.setAuth(token);
+        if (stopped) return;
         final ch = client.channel(
           'mobile-pick-live:${ymd(date)}',
           opts: RealtimeChannelConfig(private: true, key: const Uuid().v4()),
@@ -421,14 +443,29 @@ class MobileOrderRemoteDataSource {
                   refresh: _channelReady,
                 ),
               );
+              if (_channelReady) {
+                failures = 0;
+                retry?.cancel();
+                retry = null;
+              } else {
+                scheduleRetry();
+              }
               if (_channelReady && _presence != null) {
                 unawaited(
                   ch.track(_presence!).then((_) {}).catchError((Object _) {}),
                 );
               }
             });
-      },
+      } catch (_) {
+        send(const PickingLiveUpdate(connected: false));
+        scheduleRetry();
+      }
+    };
+    controller = StreamController<PickingLiveUpdate>(
+      onListen: () => unawaited(connect()),
       onCancel: () async {
+        stopped = true;
+        retry?.cancel();
         if (_liveChannel == channel) {
           _liveChannel = null;
           _channelReady = false;

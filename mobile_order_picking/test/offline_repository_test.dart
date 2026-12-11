@@ -163,6 +163,7 @@ void main() {
     final repo = MobileOrderRepositoryImpl(
       remote,
       MobileOrderLocalDataSource(),
+      currentWorkDate: () => product('P1').movementDate,
     );
     await repo.acquireCategory(
       branch: 'TEST',
@@ -235,6 +236,7 @@ void main() {
       final restarted = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       expect(await restarted.resumeOffline(), isNotNull);
       remote.online = true;
@@ -285,6 +287,7 @@ void main() {
       final restarted = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       await restarted.resumeOffline();
       remote.online = true;
@@ -350,6 +353,7 @@ void main() {
       final restarted = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       expect(await restarted.resumeOffline(), isNotNull);
       expect(remote.opens, 1);
@@ -408,6 +412,7 @@ void main() {
       final restarted = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       expect(await restarted.resumeOffline(), isNull);
       expect(remote.pauseCommits, 1);
@@ -439,6 +444,7 @@ void main() {
       final restarted = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       final data = await restarted.resumeOffline();
       expect(data!['closed'], isNull);
@@ -497,6 +503,7 @@ void main() {
       var repo = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       await repo.acquireCategory(
         branch: 'TEST',
@@ -528,7 +535,11 @@ void main() {
         );
       }
       expect(remote.calls, 1);
-      repo = MobileOrderRepositoryImpl(remote, MobileOrderLocalDataSource());
+      repo = MobileOrderRepositoryImpl(
+        remote,
+        MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
+      );
       expect(await repo.resumeOffline(), isNotNull);
       Future<void> upload() => repo.submitPickedItems(
         branch: 'TEST',
@@ -569,6 +580,7 @@ void main() {
       final reopened = MobileOrderRepositoryImpl(
         remote,
         MobileOrderLocalDataSource(),
+        currentWorkDate: () => product('P1').movementDate,
       );
       expect(await reopened.resumeOffline(), isNull);
     },

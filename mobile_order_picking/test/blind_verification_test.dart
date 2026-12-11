@@ -13,6 +13,8 @@ class Gateway implements VerificationGateway {
   String account = 'account-a';
   bool offline = false, lostReply = false, conflict = false;
   bool lostLeaveReply = false;
+  bool preparationComplete = true;
+  bool rejectEarlyFinish = false;
   List<Map<String, dynamic>> savedCounts = [];
   List<Map<String, dynamic>> branches = [];
   final calls = <Map<String, dynamic>>[];
@@ -32,6 +34,12 @@ class Gateway implements VerificationGateway {
         code: 'PT409',
       );
     }
+    if (params['p_action'] == 'finish' && rejectEarlyFinish) {
+      throw const PostgrestException(
+        message: 'Preparation is still in progress.',
+        code: 'PT425',
+      );
+    }
     if (params['p_action'] == 'claim') {
       return {
         'branch': 'SAMA',
@@ -40,6 +48,7 @@ class Gateway implements VerificationGateway {
         'verifier': params['p_verifier'],
         'phase': 'working',
         'claim_id': 'claim-a',
+        'preparation_complete': preparationComplete,
         'generation': 1,
         'revision': 1,
         'counts': savedCounts
@@ -68,6 +77,7 @@ class Gateway implements VerificationGateway {
     }
     return {
       'received': true,
+      'preparation_complete': preparationComplete,
       'phase': params['p_action'] == 'finish' ? 'completed' : 'working',
     };
   }
@@ -215,6 +225,7 @@ void main() {
         ),
       ),
     );
+    await t.pumpAndSettle();
     await t.tap(find.text('Verification Scanning'));
     expect(mode, 'verify');
     expect(t.takeException(), isNull);
@@ -260,6 +271,10 @@ void main() {
         t.widget<TextField>(find.byType(TextField)).controller!.text,
         'Other verifier',
       );
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
       await t.tap(find.text('New person'));
       await t.pumpAndSettle();
       expect(find.text('SAMA'), findsNothing);
@@ -372,6 +387,10 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
       await t.tap(find.text('New person'));
       await t.enterText(find.byType(TextField), 'Second verifier');
       await t.pumpAndSettle();
@@ -454,6 +473,10 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
       await t.tap(find.text('New person'));
       await t.enterText(find.byType(TextField), 'Second verifier');
       await t.pumpAndSettle();
@@ -533,6 +556,10 @@ void main() {
         find.widgetWithText(ChoiceChip, 'Remembered verifier'),
         findsOneWidget,
       );
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('New person'));
+      await t.pumpAndSettle();
       await t.tap(find.text('New person'));
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
@@ -571,6 +598,8 @@ void main() {
         home: VerificationPage(controller: c, onHome: () {}),
       ),
     );
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('New person'));
     await t.pumpAndSettle();
     await t.tap(find.text('New person'));
     await t.enterText(find.byType(TextField), 'Second verifier');

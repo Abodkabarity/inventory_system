@@ -11,6 +11,7 @@ class DesktopVerificationGateway implements VerificationGateway {
   String get account => 'desktop-verifier';
   final calls = <Map<String, dynamic>>[];
   bool offline = false;
+  bool preparationComplete = true;
   @override
   Stream<void> watch(String date) => const Stream.empty();
   @override
@@ -27,6 +28,7 @@ class DesktopVerificationGateway implements VerificationGateway {
               {
                 'category': 'General',
                 'ready': true,
+                'preparation_complete': preparationComplete,
                 'phase': 'available',
                 'verifier': '',
               },
@@ -70,6 +72,7 @@ class DesktopVerificationGateway implements VerificationGateway {
         'category': 'General',
         'verifier': p['p_verifier'],
         'claim_id': 'test-claim',
+        'preparation_complete': preparationComplete,
         'generation': 1,
         'revision': 1,
         'phase': 'working',
@@ -83,12 +86,102 @@ class DesktopVerificationGateway implements VerificationGateway {
         ],
       };
     }
-    return {'received': true, 'phase': 'completed'};
+    return {
+      'received': true,
+      'phase': 'completed',
+      'preparation_complete': preparationComplete,
+    };
   }
 }
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'redesigned name and branch views fit desktop zoom and narrow browsers',
+    (t) async {
+      t.view.physicalSize = const Size(1360, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final gateway = DesktopVerificationGateway();
+      final controller = VerificationController(gateway, '2026-12-10');
+      var scale = 1.25;
+      Widget app() => MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: StoreVerificationPage(controller: controller),
+      );
+      await t.pumpWidget(app());
+      await t.pumpAndSettle();
+      expect(find.text('HRT Center'), findsNothing);
+      await t.enterText(find.byType(TextField), 'Independent verifier');
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Continue'));
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      final reads = gateway.calls.length;
+      for (final width in [760.0, 390.0]) {
+        scale = 1;
+        t.view.physicalSize = Size(width, 850);
+        await t.pumpWidget(app());
+        await t.pumpAndSettle();
+        expect(find.text('Choose your branch'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+      expect(gateway.calls.length, reads);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'desktop can scan early, finish waits for authoritative full upload and unlocks live',
+    (t) async {
+      t.view.physicalSize = const Size(1280, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final gateway = DesktopVerificationGateway()..preparationComplete = false;
+      final setup = VerificationController(gateway, '2026-12-10');
+      await setup.start();
+      await setup.acquire('HRT Center', 'General', 'Verifier');
+      setup.dispose();
+      final controller = VerificationController(gateway, '2026-12-10');
+      await t.pumpWidget(
+        MaterialApp(home: StoreVerificationPage(controller: controller)),
+      );
+      await t.pumpAndSettle();
+      final finish = find.byKey(const ValueKey('verification-finish'));
+      expect(t.widget<FilledButton>(finish).onPressed, isNull);
+      expect(
+        find.text(VerificationController.waitingForPreparation),
+        findsOneWidget,
+      );
+      expect(
+        t.widget<TextField>(find.widgetWithText(TextField, 'Barcode')).enabled,
+        isTrue,
+      );
+      final before = gateway.calls.length;
+      await controller.record(controller.products.single, '0001', 2);
+      await t.pumpAndSettle();
+      expect(controller.quantity('P1'), 2);
+      expect(gateway.calls.length, before);
+      gateway.preparationComplete = true;
+      await controller.heartbeat();
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(finish).onPressed, isNotNull);
+      expect(controller.quantity('P1'), 2);
+      expect(
+        find.text(VerificationController.waitingForPreparation),
+        findsNothing,
+      );
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'saved scan deletion is confirmed, durable and can be scanned again inside Store shell',
     (t) async {
@@ -185,7 +278,7 @@ void main() {
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
       for (final entry in {
-        'Preparation pending': const Color(0xffb3261e),
+        'Reserving batches': const Color(0xffb3261e),
         'Scanning completed': const Color(0xff166534),
         'Reserved - Scanner B': const Color(0xffb45309),
       }.entries) {
@@ -226,10 +319,7 @@ void main() {
         t.getRect(find.text('Current work cycle')).bottom,
         lessThan(topBar.bottom),
       );
-      expect(
-        t.getRect(find.text('Awaiting prep')).bottom,
-        lessThan(topBar.bottom),
-      );
+      expect(t.getRect(find.text('Reserving')).bottom, lessThan(topBar.bottom));
       expect(
         t
             .getSize(
@@ -242,7 +332,7 @@ void main() {
         t
             .getSize(
               find.ancestor(
-                of: find.text('Preparation pending'),
+                of: find.text('Reserving batches'),
                 matching: find.byWidgetPredicate((w) => w is OutlinedButton),
               ),
             )
@@ -320,7 +410,7 @@ void main() {
       );
       await t.enterText(qty, '2');
       await t.pumpAndSettle();
-      await t.tap(find.text('Save count'));
+      await t.tap(find.text('Save'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 2);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);

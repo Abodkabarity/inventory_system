@@ -7,6 +7,7 @@ import '../../domain/picking_live.dart';
 import '../bloc/mobile_order_bloc.dart';
 import '../widgets/live_work_badge.dart';
 import '../widgets/reservation_badge.dart';
+import '../../verification/workspace_visuals.dart';
 
 const _ink = Color(0xff113047);
 const _accent = Color(0xff155b80);
@@ -54,19 +55,6 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
     }
   }
 
-  Future<void> chooseDate() async {
-    final bloc = context.read<MobileOrderBloc>();
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: bloc.state.date,
-      firstDate: DateTime(2026),
-      lastDate: todayUae().add(const Duration(days: 1)),
-    );
-    if (mounted && selected != null) {
-      bloc.add(BranchesRequested(date: selected));
-    }
-  }
-
   @override
   Widget build(
     BuildContext context,
@@ -86,12 +74,17 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
           .where((b) => b.name == state.selectedBranch)
           .firstOrNull;
       final busy = state.busyMessage.isNotEmpty;
-      final current = DateUtils.isSameDay(operationalDateUae(), state.date);
       return Scaffold(
         appBar: AppBar(
+          backgroundColor: const Color(0xfffbfdff),
+          surfaceTintColor: Colors.transparent,
           title: const Text(
-            'Order preparation',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            'Order Preparation',
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+              color: workspaceNavy,
+            ),
           ),
           leading: widget.onHome == null
               ? null
@@ -115,245 +108,260 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
             ),
           ],
         ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 12, 18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xff133950), Color(0xff156581)],
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_month_outlined,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                current
-                                    ? 'Current work cycle'
-                                    : 'Earlier work cycle',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16,
+        body: WorkspaceBackdrop(
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  children: [
+                    WorkspaceWavePanel(
+                      dark: true,
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        children: [
+                          const WorkspaceIcon(
+                            Icons.calendar_month_outlined,
+                            size: 54,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Current work cycle',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                workCycleLabel(state.date),
-                                style: const TextStyle(
-                                  color: Color(0xffd4ecf4),
-                                  fontSize: 12,
+                                const SizedBox(height: 4),
+                                Text(
+                                  workCycleLabel(state.date),
+                                  style: const TextStyle(
+                                    color: Color(0xffd4ecf4),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Choose order date',
-                          onPressed: busy ? null : chooseDate,
-                          icon: const Icon(
-                            Icons.edit_calendar_outlined,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!current)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => bloc.add(
-                                BranchesRequested(date: operationalDateUae()),
-                              ),
-                        icon: const Icon(Icons.today),
-                        label: const Text('Open current work cycle'),
-                      ),
-                    ),
-                  if (state.liveConnected == false)
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: LiveWorkBadge(
-                          text: 'Reconnecting…',
-                          active: false,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 22),
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: _line),
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0c14394b),
-                          blurRadius: 18,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'Choose branch',
-                          style: TextStyle(
-                            color: _ink,
-                            fontSize: 25,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '${state.branches.length} submitted ${state.branches.length == 1 ? 'branch' : 'branches'}',
-                          style: const TextStyle(color: Color(0xff536976)),
-                        ),
-                        const SizedBox(height: 14),
-                        Material(
-                          color: const Color(0xfff2f8fb),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(color: _line),
-                          ),
-                          child: InkWell(
-                            key: const ValueKey('open-branch-directory'),
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: busy || state.branches.isEmpty
-                                ? null
-                                : chooseBranch,
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.storefront_outlined,
-                                    color: _accent,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: selected == null
-                                        ? Text(
-                                            state.branches.isEmpty
-                                                ? 'No submitted branches'
-                                                : 'Select a branch',
-                                            style: const TextStyle(
-                                              color: _ink,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          )
-                                        : _BranchDetails(
-                                            branch: selected,
-                                            pickers: state.processingPickers(
-                                              selected.name,
-                                            ),
-                                          ),
-                                  ),
-                                  const Icon(
-                                    Icons.unfold_more_rounded,
-                                    color: _accent,
-                                    size: 20,
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 18),
-                          child: Divider(height: 1, color: _line),
-                        ),
-                        const Text(
-                          'Prepared by',
-                          style: TextStyle(
-                            color: _ink,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: picker,
-                          focusNode: focus,
-                          textCapitalization: TextCapitalization.words,
-                          onChanged: (v) => bloc.add(PickerNameChanged(v)),
-                          decoration: const InputDecoration(
-                            hintText: 'Enter your name',
-                            prefixIcon: Icon(Icons.person_outline),
-                          ),
-                        ),
-                        if (state.pickerNames.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final name in state.pickerNames)
-                                ChoiceChip(
-                                  label: Text(
-                                    name,
-                                    style: const TextStyle(color: Colors.black),
-                                  ),
-                                  selected:
-                                      name.toLowerCase() ==
-                                      state.pickerName.trim().toLowerCase(),
-                                  onSelected: (_) =>
-                                      bloc.add(PickerNameChanged(name)),
-                                ),
-                              ActionChip(
-                                avatar: const Icon(
-                                  Icons.person_add_alt_1,
-                                  size: 16,
-                                ),
-                                label: const Text('New person'),
-                                onPressed: () {
-                                  bloc.add(const PickerNameChanged(''));
-                                  focus.requestFocus();
-                                },
-                              ),
-                            ],
                           ),
                         ],
-                        const SizedBox(height: 22),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _accent,
-                            minimumSize: const Size.fromHeight(50),
+                      ),
+                    ),
+                    if (state.liveConnected == false)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: LiveWorkBadge(
+                            text: state.liveConnectionLabel,
+                            active: false,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 22),
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: _line),
+                        borderRadius: BorderRadius.circular(26),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x181d76aa),
+                            blurRadius: 26,
+                            offset: Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const WorkspaceIcon(
+                                Icons.inventory_2_outlined,
+                                size: 60,
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Choose branch',
+                                      style: TextStyle(
+                                        color: _ink,
+                                        fontSize: 27,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -.6,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '${state.branches.length} submitted ${state.branches.length == 1 ? 'branch' : 'branches'}',
+                                      style: const TextStyle(
+                                        color: workspaceMuted,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const SizedBox(height: 14),
+                          Material(
+                            color: const Color(0xffedf8ff),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: _line),
+                            ),
+                            child: InkWell(
+                              key: const ValueKey('open-branch-directory'),
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: busy || state.branches.isEmpty
+                                  ? null
+                                  : chooseBranch,
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.storefront_outlined,
+                                      color: _accent,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: selected == null
+                                          ? Text(
+                                              state.branches.isEmpty
+                                                  ? 'No submitted branches'
+                                                  : 'Select a branch',
+                                              style: const TextStyle(
+                                                color: _ink,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            )
+                                          : _BranchDetails(
+                                              branch: selected,
+                                              pickers: state.processingPickers(
+                                                selected.name,
+                                              ),
+                                            ),
+                                    ),
+                                    const Icon(
+                                      Icons.expand_more_rounded,
+                                      color: _accent,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                          onPressed: state.canContinue && !busy
-                              ? () => bloc.add(OrderRequested())
-                              : null,
-                          icon: const Icon(Icons.arrow_forward_rounded),
-                          label: const Text('Choose section'),
-                        ),
-                      ],
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 18),
+                            child: Divider(height: 1, color: _line),
+                          ),
+                          const Text(
+                            'Prepared by',
+                            style: TextStyle(
+                              color: _ink,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: picker,
+                            focusNode: focus,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              color: workspaceNavy,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textCapitalization: TextCapitalization.words,
+                            onChanged: (v) => bloc.add(PickerNameChanged(v)),
+                            decoration: const InputDecoration(
+                              hintText: 'Enter your name',
+                              prefixIcon: Icon(
+                                Icons.person_outline,
+                                color: workspaceNavy,
+                              ),
+                              filled: true,
+                              fillColor: Color(0xffedf8ff),
+                            ),
+                          ),
+                          if (state.pickerNames.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                for (final name in state.pickerNames)
+                                  ChoiceChip(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 11,
+                                    ),
+                                    selectedColor: const Color(0xffc4e8ef),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    label: Text(
+                                      name,
+                                      style: const TextStyle(
+                                        color: Colors.black,
+                                      ),
+                                    ),
+                                    selected:
+                                        name.toLowerCase() ==
+                                        state.pickerName.trim().toLowerCase(),
+                                    onSelected: (_) =>
+                                        bloc.add(PickerNameChanged(name)),
+                                  ),
+                                ActionChip(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  avatar: const Icon(
+                                    Icons.person_add_alt_1,
+                                    size: 16,
+                                  ),
+                                  label: const Text('New person'),
+                                  onPressed: () {
+                                    bloc.add(const PickerNameChanged(''));
+                                    focus.requestFocus();
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          WorkspacePrimaryButton(
+                            label: 'Choose section',
+                            icon: Icons.arrow_forward_rounded,
+                            onPressed: state.canContinue && !busy
+                                ? () => bloc.add(OrderRequested())
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -381,7 +389,8 @@ class _BranchDetails extends StatelessWidget {
         const LiveWorkBadge(text: 'In progress', compact: true),
       if (branch.categories.any((c) => c.reservedOffline))
         const LiveWorkBadge(
-          text: 'Reserved offline',
+          text: 'Reserved for device',
+          icon: Icons.lock_outline_rounded,
           active: false,
           compact: true,
         ),

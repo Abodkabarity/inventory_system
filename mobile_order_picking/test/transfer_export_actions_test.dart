@@ -44,7 +44,7 @@ class ExportRepository extends LiveRepository {
 }
 
 class ExportBloc extends MobileOrderBloc {
-  ExportBloc(super.repo) {
+  ExportBloc(super.repo) : super(currentWorkDate: () => item.movementDate) {
     emit(
       state.copyWith(
         status: MobileOrderStatus.categorySelection,
@@ -148,10 +148,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-General')));
       await tester.pumpAndSettle();
       expect(saver.saves, 0);
-      expect(
-        find.textContaining('verification scanning'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('verification scanning'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.textContaining('verification scanning'), findsNothing);

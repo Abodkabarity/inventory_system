@@ -98,6 +98,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   _verification = VerificationController(
                     SupabaseVerificationGateway(Supabase.instance.client),
                     date,
+                    activeCycleDate: () => ymd(operationalDateUae()),
                   );
                 }),
                 onLogout: () =>

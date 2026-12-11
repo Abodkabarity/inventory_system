@@ -1,0 +1,335 @@
+import 'package:flutter/material.dart';
+
+const workspaceNavy = Color(0xff071d3b);
+const workspaceMuted = Color(0xff53677e);
+const workspaceTeal = Color(0xff008b95);
+
+/// Static vector surfaces: no network assets, blur layers or repeating animation.
+class WorkspaceBackdrop extends StatelessWidget {
+  final Widget child;
+  const WorkspaceBackdrop({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xfffbfdff), Color(0xffedf8ff)],
+      ),
+    ),
+    child: CustomPaint(
+      painter: const _Waves(),
+      child: SizedBox.expand(child: child),
+    ),
+  );
+}
+
+class WorkspaceEntrance extends StatelessWidget {
+  final Widget child;
+  const WorkspaceEntrance({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
+    curve: Curves.easeOutCubic,
+    builder: (_, value, child) => Opacity(
+      opacity: value,
+      child: Transform.translate(
+        offset: Offset(0, 10 * (1 - value)),
+        child: child,
+      ),
+    ),
+    child: child,
+  );
+}
+
+class WorkspaceIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+  const WorkspaceIcon(
+    this.icon, {
+    super.key,
+    this.color = workspaceTeal,
+    this.size = 72,
+  });
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(size * .28),
+      border: Border.all(color: Colors.white, width: 1.5),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Colors.white, Color.lerp(Colors.white, color, .20)!],
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: .16),
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
+      ],
+    ),
+    child: Icon(icon, size: size * .48, color: color),
+  );
+}
+
+class WorkspacePrimaryButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  const WorkspacePrimaryButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(28),
+      boxShadow: onPressed == null
+          ? []
+          : [
+              const BoxShadow(
+                color: Color(0x25008b95),
+                blurRadius: 18,
+                offset: Offset(0, 7),
+              ),
+            ],
+    ),
+    child: FilledButton.icon(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: workspaceTeal,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: const Color(0xffdce7ed),
+        disabledForegroundColor: const Color(0xff738291),
+        minimumSize: const Size(double.infinity, 56),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        textStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      ),
+      icon: Icon(icon, size: 23),
+      label: Text(label, textAlign: TextAlign.center),
+    ),
+  );
+}
+
+class PharmacyBanner extends StatelessWidget {
+  final double height;
+  const PharmacyBanner({super.key, this.height = 130});
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: RepaintBoundary(
+        child: CustomPaint(painter: const _PharmacyScene()),
+      ),
+    ),
+  );
+}
+
+class WorkspaceWavePanel extends StatelessWidget {
+  final Widget child;
+  final Color color;
+  final EdgeInsets padding;
+  final bool dark;
+  const WorkspaceWavePanel({
+    super.key,
+    required this.child,
+    this.color = workspaceTeal,
+    this.padding = const EdgeInsets.all(22),
+    this.dark = false,
+  });
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(26),
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: .16),
+          blurRadius: 22,
+          offset: const Offset(0, 9),
+        ),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: Colors.white, width: 1.5),
+          borderRadius: BorderRadius.circular(26),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? [const Color(0xff20a7b0), const Color(0xff007887)]
+                : [Colors.white, Color.lerp(Colors.white, color, .16)!],
+          ),
+        ),
+        child: CustomPaint(
+          painter: _Waves(accent: dark ? Colors.white : color, panel: true),
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Waves extends CustomPainter {
+  final Color accent;
+  final bool panel;
+  const _Waves({this.accent = const Color(0xff41c5db), this.panel = false});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    for (var i = 0; i < 2; i++) {
+      final path = Path()
+        ..moveTo(w * (panel ? .4 : -.2), h)
+        ..cubicTo(
+          w * .6,
+          h - (panel ? 22 : 85) - i * 25,
+          w * .8,
+          h - (panel ? 18 : 15) - i * 50,
+          w,
+          h - (panel ? 50 : 90) + i * 25,
+        )
+        ..lineTo(w, h)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent.withValues(
+            alpha: panel ? .10 + i * .08 : .08 + i * .03,
+          ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Waves old) => old.accent != accent || old.panel != panel;
+}
+
+class _PharmacyScene extends CustomPainter {
+  const _PharmacyScene();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xffe9f8ff), Color(0xffc8edf1)],
+        ).createShader(rect),
+    );
+    // Soft pharmacy shelves recede behind the foreground bottles.
+    final shelf = Paint()
+      ..color = const Color(0xffa7d3dc).withValues(alpha: .22);
+    for (var y = 0; y < 3; y++) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(w * .36, y * 32, w * .6, 3),
+          const Radius.circular(2),
+        ),
+        shelf,
+      );
+      for (var x = 0; x < 7; x++) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(w * .39 + x * w * .08, y * 32 + 7, w * .035, 22),
+            const Radius.circular(3),
+          ),
+          shelf,
+        );
+      }
+    }
+    void bottle(double x, double y, double width, double height, Color color) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y + 9, width, height - 9),
+          const Radius.circular(9),
+        ),
+        Paint()..color = color,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x + 4, y, width - 8, 12),
+          const Radius.circular(3),
+        ),
+        Paint()..color = Colors.white,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x + 3, y + height * .43, width - 6, height * .32),
+          const Radius.circular(2),
+        ),
+        Paint()..color = Colors.white.withValues(alpha: .86),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(x + 9, y + height * .52, width - 18, 3),
+        Paint()..color = const Color(0xff62c0cc),
+      );
+    }
+
+    bottle(w * .67, h * .19, 40, h * .64, const Color(0xff75c6cf));
+    bottle(w * .58, h * .43, 30, h * .44, const Color(0xffd8eff4));
+    final bowl = Path()
+      ..moveTo(w * .79, h * .54)
+      ..lineTo(w * .97, h * .54)
+      ..quadraticBezierTo(w * .97, h * .88, w * .88, h * .88)
+      ..quadraticBezierTo(w * .79, h * .88, w * .79, h * .54);
+    canvas.drawPath(bowl, Paint()..color = Colors.white.withValues(alpha: .92));
+    canvas.drawLine(
+      Offset(w * .85, h * .70),
+      Offset(w * .91, h * .70),
+      Paint()
+        ..color = workspaceTeal
+        ..strokeWidth = 5,
+    );
+    canvas.drawLine(
+      Offset(w * .88, h * .62),
+      Offset(w * .88, h * .78),
+      Paint()
+        ..color = workspaceTeal
+        ..strokeWidth = 5,
+    );
+    final fade = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xfff8fcff), Color(0x00f8fcff)],
+      ).createShader(rect);
+    canvas.drawRect(rect, fade);
+    final wave = Path()
+      ..moveTo(0, h * .65)
+      ..cubicTo(w * .28, h * .45, w * .49, h * 1.2, w, h * .85)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(wave, Paint()..color = const Color(0xfff5fbff));
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, h * .65)
+        ..cubicTo(w * .28, h * .45, w * .49, h * 1.2, w, h * .85),
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PharmacyScene old) => false;
+}

@@ -67,7 +67,8 @@ class PreviewRepository implements MobileOrderRepository {
 }
 
 class PreviewBloc extends MobileOrderBloc {
-  PreviewBloc(MobileOrderState initial) : super(PreviewRepository()) {
+  PreviewBloc(MobileOrderState initial)
+    : super(PreviewRepository(), currentWorkDate: () => initial.date) {
     emit(initial);
   }
 }

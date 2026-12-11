@@ -70,6 +70,70 @@ class OfflineWorkspace {
   }
 
   bool _busy = false;
+  Future<void> refreshBudgets(
+    Future<Map<String, dynamic>> Function() read,
+  ) async {
+    if (_busy ||
+        data['pending'] != null ||
+        data['edit_open_pending'] != null ||
+        data['leave_pending'] != null ||
+        data['blocked'] == true ||
+        data['closed'] == true ||
+        data['completed'] == true) {
+      return;
+    }
+    _busy = true;
+    try {
+      final fresh = await read();
+      final rows = Map<String, dynamic>.from(data['base'] as Map);
+      final local = {
+        for (final row in data['lines'] as List)
+          row['item_code'] as String: Map<String, dynamic>.from(row as Map),
+      };
+      final budgets = Map<String, dynamic>.from(data['budgets'] as Map? ?? {});
+      final dirty = data['dirty'] as Map;
+      for (final raw in fresh['lines'] as List) {
+        final next = Map<String, dynamic>.from(raw as Map);
+        final code = next['item_code'] as String;
+        final old = rows[code] as Map?;
+        final incoming = (fresh['budgets'] as Map?)?[code] as Map?;
+        if (old == null ||
+            incoming == null ||
+            old['id'] != next['id'] ||
+            old['status'] != 'reserved' ||
+            next['status'] != 'reserved' ||
+            old['expected_qty'] != next['expected_qty'] ||
+            next['handled_at'] != null ||
+            next['not_found'] == true ||
+            next['barcode_unreadable'] == true ||
+            (incoming['qty'] as num) < budget(code).qty ||
+            (dirty.containsKey(code) && old['revision'] != next['revision'])) {
+          continue;
+        }
+        final allocation = {
+          for (final b in incoming['allocations'] as List)
+            b['batch_no'] as String: b['qty'] as num,
+        };
+        if (budget(
+          code,
+        ).allocations.any((b) => (allocation[b.batchNo] ?? 0) < b.qty)) {
+          continue;
+        }
+        budgets[code] = incoming;
+        rows[code] = next;
+        if (!dirty.containsKey(code)) local[code] = next;
+      }
+      await persist({
+        ...data,
+        'base': rows,
+        'budgets': budgets,
+        'lines': local.values.toList(),
+      });
+    } finally {
+      _busy = false;
+    }
+  }
+
   Future<Map<String, dynamic>> freezeExit() async {
     if (_busy) throw StateError('Wait for the current save before leaving.');
     _busy = true;

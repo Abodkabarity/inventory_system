@@ -1,5 +1,7 @@
 part of 'mobile_order_bloc.dart';
 
+class WorkCycleChanged extends MobileOrderEvent {}
+
 abstract class MobileOrderEvent extends Equatable {
   const MobileOrderEvent();
 

@@ -16,6 +16,56 @@ part 'mobile_order_state.dart';
 
 class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   final MobileOrderRepository repository;
+  final DateTime Function() currentWorkDate;
+  Timer? _cycleBoundary;
+  bool _cycleChanging = false;
+
+  bool get _expiredCycle => ymd(state.date) != ymd(currentWorkDate());
+
+  void _scheduleCycleBoundary() {
+    _cycleBoundary?.cancel();
+    final now = DateTime.now().toUtc();
+    final uae = now.add(const Duration(hours: 4));
+    var next = DateTime.utc(uae.year, uae.month, uae.day, 17);
+    if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
+    _cycleBoundary = Timer(next.difference(now), () {
+      if (!isClosed) add(WorkCycleChanged());
+      _scheduleCycleBoundary();
+    });
+  }
+
+  Future<void> _onCycleChanged(
+    WorkCycleChanged event,
+    Emitter<MobileOrderState> emit,
+  ) async {
+    if (_cycleChanging ||
+        !_foreground ||
+        !_expiredCycle ||
+        state.status == MobileOrderStatus.unauthenticated ||
+        state.status == MobileOrderStatus.authenticating ||
+        state.status == MobileOrderStatus.booting) {
+      return;
+    }
+    _cycleChanging = true;
+    _navigationEpoch++;
+    _heartbeat?.cancel();
+    // Fence dialogs and in-flight responses before waiting for any I/O.
+    emit(
+      MobileOrderState.initial().copyWith(
+        status: MobileOrderStatus.branchSelection,
+        date: currentWorkDate(),
+        pickerName: state.pickerName,
+        info: 'A new work cycle has started.',
+      ),
+    );
+    try {
+      await repository.releaseCategory().catchError((Object _) {});
+      if (!isClosed) add(BranchesRequested(date: currentWorkDate()));
+    } finally {
+      _cycleChanging = false;
+    }
+  }
+
   int _workspaceUpdates = 0;
   int _restoreRequests = 0;
   int _navigationEpoch = 0;
@@ -99,6 +149,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         emit(
           state.copyWith(
             branches: branches,
+            serverReachable: true,
             info: completionChanged
                 ? '${StoreBranchIdentityRegistry.displayName(incoming.name)} · ${incoming.completionLabel}'
                 : state.info,
@@ -116,6 +167,9 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         );
       }
     } catch (_) {
+      if (!emit.isDone && state.date == date) {
+        emit(state.copyWith(serverReachable: false));
+      }
       /* Preserve the current workspace; authoritative writes remain guarded. */
     } finally {
       _refreshing = false;
@@ -130,6 +184,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     emit(
       state.copyWith(
         liveConnected: event.update.connected,
+        serverReachable: event.update.connected == true ? true : null,
         viewers: event.update.viewers,
       ),
     );
@@ -152,13 +207,17 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     CategoryHeartbeat event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_expiredCycle) {
+      add(WorkCycleChanged());
+      return;
+    }
     if (_renewing || !_foreground || state.categoryLease == null) return;
     final id = state.categoryLease!.id;
     _renewing = true;
     try {
       final lease = await repository.renewCategory();
       if (state.categoryLease?.id == id) {
-        emit(state.copyWith(categoryLease: lease));
+        emit(state.copyWith(categoryLease: lease, serverReachable: true));
       }
     } catch (e) {
       if (repository is OfflinePicking &&
@@ -233,10 +292,21 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     Emitter<MobileOrderState> emit,
   ) async {
     _foreground = true;
+    if (_expiredCycle) {
+      add(WorkCycleChanged());
+      return;
+    }
     if (state.status == MobileOrderStatus.categorySelection) {
       await _presence(state.selectedBranch);
     }
     if (_liveDate != null) add(DirectoryRefreshRequested());
+    if (_liveDate != null && state.liveConnected == false) {
+      final date = _liveDate!;
+      await _live?.cancel();
+      _live = null;
+      _liveDate = null;
+      _watch(date);
+    }
   }
 
   @override
@@ -246,6 +316,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     _refreshTimer?.cancel();
     _expiryRefresh?.cancel();
     _heartbeat?.cancel();
+    _cycleBoundary?.cancel();
     if (state.categoryLease != null) {
       await _leaveSection();
       await _presence(null);
@@ -254,7 +325,14 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     return super.close();
   }
 
-  MobileOrderBloc(this.repository) : super(MobileOrderState.initial()) {
+  MobileOrderBloc(this.repository, {DateTime Function()? currentWorkDate})
+    : currentWorkDate = currentWorkDate ?? operationalDateUae,
+      super(
+        MobileOrderState.initial().copyWith(
+          date: (currentWorkDate ?? operationalDateUae)(),
+        ),
+      ) {
+    on<WorkCycleChanged>(_onCycleChanged);
     on<AppStarted>(_onStarted);
     on<LiveDirectoryUpdate>(_onLive);
     on<DirectoryRefreshRequested>(_refreshDirectory);
@@ -271,6 +349,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     on<BackToCategorySelection>(_onBackToCategorySelection);
     on<BatchPicksRequested>(_onBatchPicksRequested);
     on<BatchWorkspaceChanged>((event, emit) {
+      if (_expiredCycle) {
+        add(WorkCycleChanged());
+        return;
+      }
       if (state.categoryLease?.id != event.workspace.categoryLease?.id ||
           state.leaseLost ||
           state.selectedBranch != event.workspace.selectedBranch ||
@@ -308,6 +390,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     AppStarted event,
     Emitter<MobileOrderState> emit,
   ) async {
+    _scheduleCycleBoundary();
     if (repository.currentSession == null) {
       emit(state.copyWith(status: MobileOrderStatus.unauthenticated));
       return;
@@ -316,7 +399,9 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     try {
       if (repository is OfflinePicking) {
         final saved = await (repository as OfflinePicking).resumeOffline();
-        if (saved != null) {
+        if (saved != null &&
+            ymd(DateTime.parse((saved['lease'] as Map)['date'] as String)) ==
+                ymd(currentWorkDate())) {
           final lease = CategoryLease.fromJson(
             Map<String, dynamic>.from(saved['lease'] as Map),
           );
@@ -350,6 +435,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
           _heartbeat = Timer.periodic(const Duration(seconds: 60), (_) {
             if (!isClosed) add(CategoryHeartbeat());
           });
+          _watch(lease.date);
           return;
         }
       }
@@ -365,7 +451,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     }
     try {
       await repository.ensureAllowedUser();
-      add(BranchesRequested(date: operationalDateUae()));
+      add(BranchesRequested(date: currentWorkDate()));
     } catch (e) {
       await repository.signOut();
       emit(
@@ -392,7 +478,8 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
 
     try {
       await repository.signIn(email: event.email, password: event.password);
-      add(BranchesRequested(date: operationalDateUae()));
+      _scheduleCycleBoundary();
+      add(BranchesRequested(date: currentWorkDate()));
     } catch (e) {
       emit(
         state.copyWith(
@@ -434,7 +521,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     Emitter<MobileOrderState> emit,
   ) async {
     if (state.busyMessage.isNotEmpty) return;
-    final requestDate = event.date ?? state.date;
+    final requestDate = currentWorkDate();
     emit(
       state.copyWith(
         busyMessage: 'Leaving branch...',
@@ -442,10 +529,19 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         leaseLost: true,
       ),
     );
-    final leaveError = await _leaveSection();
-    await _presence(null);
-    _watch(requestDate);
+    final leaving = _leaveSection();
     final epoch = _navigationEpoch;
+    final leaveError = await leaving;
+    if (epoch != _navigationEpoch ||
+        ymd(requestDate) != ymd(currentWorkDate())) {
+      return;
+    }
+    await _presence(null);
+    if (epoch != _navigationEpoch ||
+        ymd(requestDate) != ymd(currentWorkDate())) {
+      return;
+    }
+    _watch(requestDate);
     emit(
       state.copyWith(
         status: MobileOrderStatus.branchSelection,
@@ -467,6 +563,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
           status: MobileOrderStatus.branchSelection,
           date: requestDate,
           branches: branches,
+          serverReachable: true,
           pickerNames: pickerNames,
           selectedBranch: branches.length == 1 ? branches.first.name : '',
           clearCategory: true,
@@ -520,6 +617,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     OrderRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_expiredCycle) {
+      add(WorkCycleChanged());
+      return;
+    }
     if (state.busyMessage.isNotEmpty) return;
     if (!state.canContinue) {
       emit(state.copyWith(error: 'Choose branch and write picker name first.'));
@@ -579,6 +680,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     CategorySelected event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_expiredCycle) {
+      add(WorkCycleChanged());
+      return;
+    }
     if (state.busyMessage.isNotEmpty || _opening || !_foreground) return;
     _opening = true;
     emit(
@@ -727,6 +832,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     CategorySubmitted event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_expiredCycle) {
+      add(WorkCycleChanged());
+      return;
+    }
     final category = state.selectedCategory;
     if (category == null ||
         state.leaseLost ||

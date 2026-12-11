@@ -44,9 +44,12 @@ class CategorySelectPage extends StatelessWidget {
                 subtitle: 'Prepared by ${state.pickerName}',
               ),
               if (state.liveConnected == false)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 12),
-                  child: LiveWorkBadge(text: "Reconnecting…", active: false),
+                  child: LiveWorkBadge(
+                    text: state.liveConnectionLabel,
+                    active: false,
+                  ),
                 ),
               if (state.selectedBranchOption?.completionLabel.isNotEmpty ==
                   true)
@@ -272,7 +275,8 @@ class _CategoryCard extends StatelessWidget {
                   if (reservedPicker != null) ...[
                     const SizedBox(height: 8),
                     LiveWorkBadge(
-                      text: 'Reserved offline',
+                      text: 'Reserved for device',
+                      icon: Icons.lock_outline_rounded,
                       detail: reservedPicker!,
                       active: false,
                     ),

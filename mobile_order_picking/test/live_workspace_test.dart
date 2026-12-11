@@ -76,7 +76,7 @@ class TestBloc extends MobileOrderBloc {
     emit(state.copyWith(error: message));
   }
 
-  TestBloc(super.repo) {
+  TestBloc(super.repo) : super(currentWorkDate: () => item.movementDate) {
     emit(
       state.copyWith(
         status: MobileOrderStatus.branchSelection,
@@ -97,8 +97,25 @@ Future<void> openSection(WidgetTester tester, MobileOrderBloc bloc) async {
 }
 
 void main() {
+  test('live reconnect never claims the device has lost internet', () {
+    final state = MobileOrderState.initial();
+    final reachable = state.copyWith(
+      serverReachable: true,
+      liveConnected: false,
+    );
+    expect(reachable.liveConnected, isFalse);
+    expect(
+      reachable.liveConnectionLabel,
+      'Connected. Live updates are reconnecting.',
+    );
+    expect(
+      reachable.copyWith(serverReachable: false).liveConnectionLabel,
+      'Live updates are reconnecting. Refresh to check the connection.',
+    );
+  });
+
   testWidgets(
-    'expired pinned section says Reserved offline instead of In progress',
+    'expired pinned section says Reserved for device without claiming internet is offline',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -132,7 +149,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Reserved offline'), findsOneWidget);
+      expect(find.text('Reserved for device'), findsOneWidget);
       expect(find.text('In progress'), findsNothing);
       expect(find.text('Cv'), findsOneWidget);
       expect(tester.takeException(), isNull);

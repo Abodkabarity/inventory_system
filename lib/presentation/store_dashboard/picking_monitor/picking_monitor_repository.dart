@@ -196,7 +196,7 @@ class SupabasePickingMonitorRepository
     stream = StreamController(
       onListen: () {
         final ch = client.channel(
-          'mobile-pick-live:$date',
+          'mobile-monitor-live:$date',
           opts: RealtimeChannelConfig(private: true, key: const Uuid().v4()),
         );
         channel = ch;

@@ -9,6 +9,7 @@ import '../../branch_near_expiry/branch_expiry_camera_stub.dart'
     if (dart.library.html) '../../branch_near_expiry/branch_expiry_camera_web.dart';
 import '../../branch_near_expiry/branch_expiry_count_ui.dart';
 import 'picking_work_cycle.dart';
+import 'package:picking_verification/workspace_visuals.dart';
 
 class StoreVerificationPage extends StatefulWidget {
   final VerificationController? controller;
@@ -127,6 +128,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               child: Text(
                 text,
                 style: const TextStyle(
+                  fontFamily: 'Roboto',
                   color: Colors.white,
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -388,9 +390,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     });
   }
 
-  static const ink = Color(0xff183247);
-  static const muted = Color(0xff657787);
-  static const accent = Color(0xff146be0);
+  static const ink = Color(0xff071d3b);
+  static const muted = Color(0xff53677e);
+  static const accent = Color(0xff0878ed);
   static const line = Color(0xffe0e8ee);
 
   Duration get transition => MediaQuery.disableAnimationsOf(context)
@@ -405,6 +407,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         style: FilledButton.styleFrom(
           backgroundColor: accent,
           foregroundColor: Colors.white,
+          side: BorderSide.none,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -420,71 +423,77 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     child: ScaffoldMessenger(
       key: notices,
       child: Scaffold(
-        backgroundColor: const Color(0xfff3f6f9),
-        body: Column(
-          children: [
-            header(),
-            if (c.busy)
-              const LinearProgressIndicator(minHeight: 2, color: accent),
-            Expanded(
-              child: !ready
-                  ? loading()
-                  : LayoutBuilder(
-                      builder: (context, size) {
-                        final active =
-                            c.hasWork && c.workspace?['claim_pending'] != true;
-                        if (active && size.maxWidth >= 940) {
-                          return Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  width: (size.maxWidth * .33).clamp(300, 390),
-                                  child: countedProducts(),
-                                ),
-                                const SizedBox(width: 24),
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    child: workspace(),
+        backgroundColor: const Color(0xfff3faff),
+        body: WorkspaceBackdrop(
+          child: Column(
+            children: [
+              header(),
+              if (c.busy)
+                const LinearProgressIndicator(minHeight: 2, color: accent),
+              Expanded(
+                child: !ready
+                    ? loading()
+                    : LayoutBuilder(
+                        builder: (context, size) {
+                          final active =
+                              c.hasWork &&
+                              c.workspace?['claim_pending'] != true;
+                          if (active && size.maxWidth >= 940) {
+                            return Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    width: (size.maxWidth * .33).clamp(
+                                      300,
+                                      430,
+                                    ),
+                                    child: countedProducts(),
                                   ),
+                                  const SizedBox(width: 24),
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      child: workspace(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          return SingleChildScrollView(
+                            padding: EdgeInsets.all(
+                              size.maxWidth < 600 ? 16 : 24,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints.tightFor(
+                                  width:
+                                      size.maxWidth -
+                                      (size.maxWidth < 600 ? 32 : 48),
                                 ),
-                              ],
+                                child: !c.hasWork
+                                    ? directory()
+                                    : c.workspace?['claim_pending'] == true
+                                    ? recovery()
+                                    : Column(
+                                        children: [
+                                          workspace(),
+                                          const SizedBox(height: 20),
+                                          SizedBox(
+                                            height: 440,
+                                            child: countedProducts(),
+                                          ),
+                                        ],
+                                      ),
+                              ),
                             ),
                           );
-                        }
-                        return SingleChildScrollView(
-                          padding: EdgeInsets.all(
-                            size.maxWidth < 600 ? 16 : 24,
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints.tightFor(
-                                width:
-                                    size.maxWidth -
-                                    (size.maxWidth < 600 ? 32 : 48),
-                              ),
-                              child: !c.hasWork
-                                  ? directory()
-                                  : c.workspace?['claim_pending'] == true
-                                  ? recovery()
-                                  : Column(
-                                      children: [
-                                        workspace(),
-                                        const SizedBox(height: 20),
-                                        SizedBox(
-                                          height: 440,
-                                          child: countedProducts(),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -537,7 +546,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     final day = DateFormat('dd MMM');
     return Container(
       key: const ValueKey('verification-compact-header'),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       decoration: const BoxDecoration(
         gradient: LinearGradient(colors: [Colors.white, Color(0xfff4f8ff)]),
         border: Border(bottom: BorderSide(color: line)),
@@ -572,6 +581,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       const Text(
                         'Verification Scanning',
                         style: TextStyle(
+                          fontFamily: 'Roboto',
                           color: ink,
                           fontSize: 21,
                           fontWeight: FontWeight.w700,
@@ -591,7 +601,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           const SizedBox(width: 6),
                           Text(
                             c.connected ? 'Connected' : 'Offline',
-                            style: const TextStyle(color: muted, fontSize: 13),
+                            style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              color: muted,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
@@ -610,7 +624,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               children: [
                 const Text(
                   'Verifier name',
-                  style: TextStyle(color: muted, fontSize: 13),
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
+                    color: muted,
+                    fontSize: 13,
+                  ),
                 ),
                 const SizedBox(height: 5),
                 Tooltip(
@@ -620,6 +638,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
+                      fontFamily: 'Roboto',
                       color: Colors.black,
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -637,7 +656,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   ),
                   child: const Text(
                     'Change name',
-                    style: TextStyle(fontSize: 13),
+                    style: TextStyle(fontFamily: 'Roboto', fontSize: 13),
                   ),
                 ),
               ],
@@ -652,12 +671,17 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               children: [
                 const Text(
                   'Current work cycle',
-                  style: TextStyle(color: muted, fontSize: 13),
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
+                    color: muted,
+                    fontSize: 13,
+                  ),
                 ),
                 const SizedBox(height: 7),
                 Text(
                   '${day.format(cycle.startUtc.add(const Duration(hours: 4)))} - ${day.format(cycle.endUtc.add(const Duration(hours: 4)))} ${cycle.endUtc.add(const Duration(hours: 4)).year}',
                   style: const TextStyle(
+                    fontFamily: 'Roboto',
                     color: ink,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -666,7 +690,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 const SizedBox(height: 5),
                 const Text(
                   '9:00 PM - 9:00 PM UAE',
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(
+                    fontFamily: 'Roboto',
+                    color: muted,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -690,7 +718,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 const SizedBox(width: 8),
                 Expanded(
                   child: headerMetric(
-                    'Awaiting prep',
+                    'Reserving',
                     pending,
                     const Color(0xffb45309),
                   ),
@@ -716,19 +744,25 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     margin: const EdgeInsets.symmetric(horizontal: 18),
   );
   Widget headerMetric(String title, int count, Color color) => Container(
-    height: 80,
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+    constraints: const BoxConstraints(minHeight: 80),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: .05),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Colors.white, Color.lerp(Colors.white, color, .09)!],
+      ),
       border: Border.all(color: color.withValues(alpha: .16)),
       borderRadius: BorderRadius.circular(13),
     ),
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(
           '$count',
           style: TextStyle(
+            fontFamily: 'Roboto',
             color: color,
             fontSize: 25,
             fontWeight: FontWeight.w700,
@@ -737,7 +771,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         const SizedBox(height: 5),
         Text(
           title,
-          style: const TextStyle(color: muted, fontSize: 12),
+          style: const TextStyle(
+            fontFamily: 'Roboto',
+            color: muted,
+            fontSize: 12,
+          ),
           maxLines: 1,
         ),
       ],
@@ -747,7 +785,10 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   Widget finishButton() => SizedBox(
     height: 52,
     child: FilledButton.icon(
-      onPressed: locked || selected != null ? null : () => finish(),
+      key: const ValueKey('verification-finish'),
+      onPressed: locked || selected != null || (!c.canFinish && !c.uncertain)
+          ? null
+          : () => finish(),
       style: FilledButton.styleFrom(
         backgroundColor: const Color(0xff15803d),
         foregroundColor: Colors.white,
@@ -768,7 +809,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
 
   Widget headerTitle() => Container(
     key: const ValueKey('verification-work-header'),
-    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
     decoration: const BoxDecoration(
       gradient: LinearGradient(colors: [Colors.white, Color(0xfff4f8ff)]),
       border: Border(bottom: BorderSide(color: line)),
@@ -809,6 +850,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     Text(
                       'Verification Scanning',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: size.maxWidth < 500 ? 22 : 28,
                         fontWeight: FontWeight.w700,
@@ -821,6 +863,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           ? '${c.workspace!['branch']} / ${c.workspace!['category']}'
                           : 'Inventory / Store Operations',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: c.hasWork ? Colors.black : muted,
                         fontSize: 13,
                       ),
@@ -868,6 +911,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       Text(
                         c.connected ? 'Connected' : 'Offline',
                         style: TextStyle(
+                          fontFamily: 'Roboto',
                           color: c.connected
                               ? const Color(0xff166534)
                               : Colors.deepOrange,
@@ -906,6 +950,42 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
             const SizedBox(height: 16),
             finishButton(),
           ],
+          if (c.hasWork &&
+              c.workspace?['claim_pending'] != true &&
+              !c.preparationComplete &&
+              !c.uncertain) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: const Color(0xfffff5e6),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.hourglass_top_rounded,
+                    color: Color(0xffa15b00),
+                    size: 20,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      VerificationController.waitingForPreparation,
+                      style: TextStyle(
+                        fontFamily: 'Roboto',
+                        color: Color(0xff704200),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     ),
@@ -930,13 +1010,13 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     padding: padding,
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       border: Border.all(color: line),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x05182e42),
-          offset: Offset(0, 4),
-          blurRadius: 12,
+          color: Color(0x141068ab),
+          offset: Offset(0, 9),
+          blurRadius: 24,
         ),
       ],
     ),
@@ -1022,6 +1102,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         const Text(
                           'Verifier name',
                           style: TextStyle(
+                            fontFamily: 'Roboto',
                             color: muted,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1031,6 +1112,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         Text(
                           confirmedName,
                           style: const TextStyle(
+                            fontFamily: 'Roboto',
                             color: Colors.black,
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
@@ -1063,6 +1145,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         const Text(
                           'Current work cycle',
                           style: TextStyle(
+                            fontFamily: 'Roboto',
                             color: muted,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1072,6 +1155,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         Text(
                           '${dateFormat.format(cycle.startUtc.add(const Duration(hours: 4)))} - ${dateFormat.format(cycle.endUtc.add(const Duration(hours: 4)))}',
                           style: const TextStyle(
+                            fontFamily: 'Roboto',
                             color: ink,
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
@@ -1080,7 +1164,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         const SizedBox(height: 5),
                         const Text(
                           '9:00 PM - 9:00 PM UAE',
-                          style: TextStyle(color: muted, fontSize: 12),
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            color: muted,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),
@@ -1145,7 +1233,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 SizedBox(
                   width: width,
                   child: metric(
-                    'Awaiting preparation',
+                    'Reserving batches',
                     pending,
                     Icons.schedule_rounded,
                     const Color(0xffb45309),
@@ -1190,14 +1278,15 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
 
           Row(
             children: [
-              const Icon(Icons.storefront_outlined, color: ink, size: 27),
+              dashboardIcon(Icons.storefront_outlined, accent),
               const SizedBox(width: 12),
               const Expanded(
                 child: Text(
                   'Choose your branch',
                   style: TextStyle(
+                    fontFamily: 'Roboto',
                     color: ink,
-                    fontSize: 25,
+                    fontSize: 29,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -.6,
                   ),
@@ -1205,14 +1294,18 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               ),
               Text(
                 '${c.branches.length} ${c.branches.length == 1 ? 'branch' : 'branches'}',
-                style: const TextStyle(color: muted, fontSize: 13),
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  color: muted,
+                  fontSize: 13,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 8),
           const Text(
             'Press Start scanning on the section you want to check.',
-            style: TextStyle(color: muted, fontSize: 14),
+            style: TextStyle(fontFamily: 'Roboto', color: muted, fontSize: 14),
           ),
           const SizedBox(height: 22),
           if (c.branches.isEmpty)
@@ -1220,9 +1313,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               const Padding(
                 padding: EdgeInsets.all(36),
                 child: Text(
-                  'No branches are ready yet. Completed preparation appears here automatically.',
+                  'Branches appear automatically after batch reservation is ready.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: muted),
+                  style: TextStyle(fontFamily: 'Roboto', color: muted),
                 ),
               ),
             ),
@@ -1287,6 +1380,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   Text(
                     '$count',
                     style: const TextStyle(
+                      fontFamily: 'Roboto',
                       color: ink,
                       fontSize: 31,
                       fontWeight: FontWeight.w700,
@@ -1295,7 +1389,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   const SizedBox(height: 4),
                   Text(
                     label,
-                    style: const TextStyle(color: muted, fontSize: 13),
+                    style: const TextStyle(
+                      fontFamily: 'Roboto',
+                      color: muted,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -1306,7 +1404,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
 
   Widget identityStep() => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 660),
+      constraints: const BoxConstraints(maxWidth: 920),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),
         child: Container(
@@ -1326,45 +1424,86 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.all(30),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xff163d58), Color(0xff1a7797)],
+              LayoutBuilder(
+                builder: (context, size) => Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color(0xff1063a6),
+                        Color(0xff0b9fae),
+                        Color(0xffb3eeee),
+                      ],
+                    ),
                   ),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.badge_outlined,
-                      color: Color(0xffbfe9fa),
-                      size: 34,
-                    ),
-                    SizedBox(height: 20),
-                    Text(
-                      'Who is scanning?',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 29,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.7,
+                  child: Stack(
+                    children: [
+                      if (size.maxWidth >= 650)
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: size.maxWidth * .44,
+                          child: ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (rect) => const LinearGradient(
+                              colors: [Colors.transparent, Colors.white],
+                            ).createShader(rect),
+                            child: const PharmacyBanner(height: 220),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(34),
+                        child: SizedBox(
+                          width: size.maxWidth >= 650
+                              ? size.maxWidth * .65
+                              : null,
+                          child: const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.badge_outlined,
+                                color: Colors.white,
+                                size: 42,
+                              ),
+                              SizedBox(height: 14),
+                              Text(
+                                'Who is scanning?',
+                                style: TextStyle(
+                                  fontFamily: 'Roboto',
+                                  color: Colors.white,
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.7,
+                                ),
+                              ),
+                              SizedBox(height: 10),
+                              SizedBox(
+                                width: 44,
+                                child: Divider(
+                                  color: Color(0xff6ce6da),
+                                  thickness: 5,
+                                ),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'Choose your name or enter it below to continue.',
+                                style: TextStyle(
+                                  fontFamily: 'Roboto',
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'Choose your name or enter it below to continue.',
-                      style: TextStyle(
-                        color: Color(0xffd5e9f2),
-                        fontSize: 15,
-                        height: 1.5,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(30),
+                padding: const EdgeInsets.all(34),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1372,8 +1511,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       const Text(
                         'Choose your name',
                         style: TextStyle(
+                          fontFamily: 'Roboto',
                           color: ink,
-                          fontSize: 16,
+                          fontSize: 21,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1388,11 +1528,12 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                   name.text.trim().toLowerCase() ==
                                   person.toLowerCase(),
                               showCheckmark: true,
-                              selectedColor: const Color(0xffd9eff8),
+                              selectedColor: const Color(0xffcceaff),
                               backgroundColor: const Color(0xfff5f8fb),
                               label: Text(
                                 person,
                                 style: const TextStyle(
+                                  fontFamily: 'Roboto',
                                   color: Colors.black,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -1418,6 +1559,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       onSubmitted: (_) => confirmName(),
                       maxLength: 80,
                       style: const TextStyle(
+                        fontFamily: 'Roboto',
                         color: Colors.black,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -1437,8 +1579,19 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           ? null
                           : confirmName,
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56),
-                        elevation: 3,
+                        minimumSize: const Size.fromHeight(58),
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xffdce4ed),
+                        disabledForegroundColor: const Color(0xff7b8795),
+                        textStyle: const TextStyle(
+                          fontFamily: 'Roboto',
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        elevation: 0,
                       ),
                       icon: const Icon(Icons.arrow_forward_rounded),
                       label: Text(
@@ -1470,19 +1623,23 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       key: ValueKey('verification-branch:${branch["branch"]}'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white, Color(0xfff8fcff)],
+        ),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: const Color(0xffd2e1f6)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0b184b82),
+            color: Color(0x15146eb0),
             blurRadius: 22,
             offset: Offset(0, 8),
           ),
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1499,15 +1656,20 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           Text(
                             branch['branch'] as String,
                             style: const TextStyle(
+                              fontFamily: 'Roboto',
                               color: Colors.black,
-                              fontSize: 23,
+                              fontSize: 21,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             '${sections.length} verification sections',
-                            style: const TextStyle(color: muted, fontSize: 13),
+                            style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              color: muted,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
@@ -1520,6 +1682,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     Text(
                       '$done of ${sections.length} sections scanned',
                       style: const TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -1553,7 +1716,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 );
               },
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             LayoutBuilder(
               builder: (context, size) {
                 final width = size.maxWidth < 440
@@ -1593,7 +1756,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         ? const Color(0xffb45309)
         : accent;
     final status = !ready
-        ? 'Preparation pending'
+        ? 'Reserving batches'
         : phase == 'completed'
         ? 'Scanning completed'
         : phase == 'working'
@@ -1619,12 +1782,12 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       style: OutlinedButton.styleFrom(
         foregroundColor: color,
         disabledForegroundColor: color,
-        backgroundColor: Color.lerp(color, Colors.white, .965),
-        disabledBackgroundColor: Color.lerp(color, Colors.white, .965),
+        backgroundColor: Color.lerp(color, Colors.white, .96),
+        disabledBackgroundColor: Color.lerp(color, Colors.white, .96),
         elevation: available ? 3 : 0,
         shadowColor: color.withValues(alpha: .15),
         side: BorderSide(color: color.withValues(alpha: .3)),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
       ),
       child: Column(
@@ -1647,6 +1810,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     Text(
                       section['category'] as String,
                       style: const TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 19,
                         fontWeight: FontWeight.w700,
@@ -1656,6 +1820,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     Text(
                       status,
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: color,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -1682,6 +1847,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 child: Text(
                   badge,
                   style: TextStyle(
+                    fontFamily: 'Roboto',
                     color: color,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -1703,7 +1869,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
             ],
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Divider(height: 1, color: color.withValues(alpha: .15)),
           ),
           if (available)
@@ -1727,6 +1893,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   Text(
                     'Start scanning',
                     style: TextStyle(
+                      fontFamily: 'Roboto',
                       color: Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -1753,9 +1920,13 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       phase == 'completed' && ready
                           ? 'Verification finished'
                           : !ready
-                          ? 'Waiting for preparation upload'
+                          ? 'Waiting for batch reservation'
                           : 'Another verifier is working',
-                      style: const TextStyle(color: muted, fontSize: 12),
+                      style: const TextStyle(
+                        fontFamily: 'Roboto',
+                        color: muted,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
@@ -1774,11 +1945,16 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   }) => CountUi.input(hint, label: label, prefix: prefix, suffix: suffix)
       .copyWith(
         labelStyle: const TextStyle(
+          fontFamily: 'Roboto',
           color: muted,
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        floatingLabelStyle: const TextStyle(color: muted, fontSize: 13),
+        floatingLabelStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          color: muted,
+          fontSize: 13,
+        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(11),
           borderSide: const BorderSide(color: line),
@@ -1798,7 +1974,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       children: [
         const Text(
           'Recover the section connection before scanning.',
-          style: TextStyle(color: ink),
+          style: TextStyle(fontFamily: 'Roboto', color: ink),
         ),
         const SizedBox(height: 16),
         FilledButton(
@@ -1861,6 +2037,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     child: Text(
                       'Scan products',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -1887,7 +2064,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   Expanded(
                     child: Text(
                       '${c.workspace!['verifier']}',
-                      style: const TextStyle(color: Colors.black, fontSize: 13),
+                      style: const TextStyle(
+                        fontFamily: 'Roboto',
+                        color: Colors.black,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -1896,7 +2077,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: const Color(0xfff0f7fa),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xfff2fbff), Color(0xffe0f2ff)],
+                  ),
                   border: Border.all(color: const Color(0xffd9eaf1)),
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -1906,8 +2091,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     const Text(
                       'Product barcode',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
-                        fontSize: 14,
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1920,6 +2106,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       onSubmitted: match,
                       onChanged: barcodeChanged,
                       style: const TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 19,
                         fontWeight: FontWeight.w500,
@@ -2018,10 +2205,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                 ? 'Editing saved count'
                                 : 'Barcode matched - enter quantity',
                             style: TextStyle(
+                              fontFamily: 'Roboto',
                               color: selected == null
                                   ? muted
                                   : const Color(0xff15803d),
-                              fontSize: selected == null ? 11 : 14,
+                              fontSize: selected == null ? 13 : 14,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -2038,6 +2226,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     Text(
                       selected?.name ?? 'Scan a product first',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: selected == null ? muted : Colors.black,
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -2048,7 +2237,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       const SizedBox(height: 5),
                       Text(
                         selected!.code,
-                        style: const TextStyle(color: muted, fontSize: 12),
+                        style: const TextStyle(
+                          fontFamily: 'Roboto',
+                          color: muted,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ],
@@ -2066,6 +2259,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) => save(),
                       style: const TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 23,
                         fontWeight: FontWeight.w700,
@@ -2093,13 +2287,14 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     width: 80,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xfff3f6f9),
+                      color: const Color(0xffecf5ff),
                       border: Border.all(color: line),
                       borderRadius: BorderRadius.circular(11),
                     ),
                     child: const Text(
                       'BOX',
                       style: TextStyle(
+                        fontFamily: 'Roboto',
                         color: ink,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -2115,7 +2310,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
                     'Your previous count: ${c.quantity(selected!.code)} BOX',
-                    style: const TextStyle(color: muted, fontSize: 12),
+                    style: const TextStyle(
+                      fontFamily: 'Roboto',
+                      color: muted,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               const Padding(
@@ -2130,7 +2329,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           ? null
                           : save,
                       icon: const Icon(Icons.check_rounded, size: 19),
-                      label: Text(replacing ? 'Update count' : 'Save count'),
+                      label: const Text('Save'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -2163,6 +2362,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
           child: Text(
             text,
             style: const TextStyle(
+              fontFamily: 'Roboto',
               color: Color(0xff995b1e),
               fontSize: 13,
               height: 1.5,
@@ -2180,8 +2380,15 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: line),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x141068ab),
+            blurRadius: 24,
+            offset: Offset(0, 9),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2194,8 +2401,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   child: Text(
                     'Scanned products',
                     style: TextStyle(
+                      fontFamily: 'Roboto',
                       color: ink,
-                      fontSize: 17,
+                      fontSize: 21,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -2203,6 +2411,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 Text(
                   '${rows.length}',
                   style: const TextStyle(
+                    fontFamily: 'Roboto',
                     color: accent,
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
@@ -2220,6 +2429,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   child: Text(
                     'PRODUCT',
                     style: TextStyle(
+                      fontFamily: 'Roboto',
                       color: muted,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
@@ -2230,6 +2440,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 Text(
                   'COUNTED',
                   style: TextStyle(
+                    fontFamily: 'Roboto',
                     color: muted,
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
@@ -2256,15 +2467,20 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                           Text(
                             'No products scanned yet',
                             style: TextStyle(
+                              fontFamily: 'Roboto',
                               color: ink,
-                              fontSize: 14,
+                              fontSize: 17,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           SizedBox(height: 7),
                           Text(
                             'Saved counts will appear here.',
-                            style: TextStyle(color: muted, fontSize: 12),
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              color: muted,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -2306,6 +2522,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                       Text(
                                         product.name,
                                         style: const TextStyle(
+                                          fontFamily: 'Roboto',
                                           color: Colors.black,
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -2316,6 +2533,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                       Text(
                                         product.code,
                                         style: const TextStyle(
+                                          fontFamily: 'Roboto',
                                           color: muted,
                                           fontSize: 11,
                                         ),
@@ -2330,6 +2548,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                     Text(
                                       '${row['qty']} BOX',
                                       style: const TextStyle(
+                                        fontFamily: 'Roboto',
                                         color: accent,
                                         fontSize: 15,
                                         fontWeight: FontWeight.w700,
@@ -2381,7 +2600,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 const Expanded(
                   child: Text(
                     'Select a product to edit its Qty, or press Delete to remove it.',
-                    style: TextStyle(color: muted, fontSize: 11),
+                    style: TextStyle(
+                      fontFamily: 'Roboto',
+                      color: muted,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
               ],
