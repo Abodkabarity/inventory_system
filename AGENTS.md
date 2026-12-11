@@ -1,5 +1,22 @@
 # Project instructions
 
+## Store verification branch search and 71 labels — 2026-12-11
+
+- User requested branch search and 71 name prefixes in Store Verification
+  Scanning, then a master push. Search branches filters the downloaded directory
+  locally by raw/display name or 71, case/whitespace insensitive; clear/empty and
+  matching/total states remain explicit. Preserve identity-first and completed-last
+  ordering, exclusive section claims and existing live refresh.
+- Use StoreBranchIdentityRegistry's authoritative group metadata for labels and
+  the active scanner header, with no doubled prefix. Listen to registry updates.
+  Keep the original raw name in database/claim arguments, keys and receipts.
+  Add no search RPC, product prefetch, polling or migration. No APK requested.
+- Regression verifies local filtering without requests, clear/empty/71 behavior,
+  group metadata updates, ordering and raw claim identity. Updated directory
+  goldens inspected. Details: docs/verification_branch_search_20261211.md;
+  evidence: outputs/verification_branch_search_20261211/.
+
+
 ## Requested login publication and Release 1.0.9+10 — 2026-12-11
 
 - User requested pushing the remaining login design and another Release. Built

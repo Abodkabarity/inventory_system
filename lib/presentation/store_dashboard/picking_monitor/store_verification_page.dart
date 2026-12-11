@@ -10,6 +10,7 @@ import '../../branch_near_expiry/branch_expiry_camera_stub.dart'
 import '../../branch_near_expiry/branch_expiry_count_ui.dart';
 import 'picking_work_cycle.dart';
 import 'package:picking_verification/workspace_visuals.dart';
+import '../../../core/utils/store_branch_identity_registry.dart';
 
 class StoreVerificationPage extends StatefulWidget {
   final VerificationController? controller;
@@ -30,6 +31,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   final name = TextEditingController();
   final barcode = TextEditingController();
   final quantity = TextEditingController();
+  final branchSearch = TextEditingController();
   final scanFocus = FocusNode();
   final qtyFocus = FocusNode();
   final notices = GlobalKey<ScaffoldMessengerState>();
@@ -53,6 +55,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     c.addListener(changed);
+    StoreBranchIdentityRegistry.groups.addListener(changed);
     unawaited(start());
   }
 
@@ -90,11 +93,13 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     c.removeListener(changed);
+    StoreBranchIdentityRegistry.groups.removeListener(changed);
     c.dispose();
     barcodeDebounce?.cancel();
     name.dispose();
     barcode.dispose();
     quantity.dispose();
+    branchSearch.dispose();
     scanFocus.dispose();
     qtyFocus.dispose();
     super.dispose();
@@ -860,7 +865,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     const SizedBox(height: 6),
                     Text(
                       c.hasWork
-                          ? '${c.workspace!['branch']} / ${c.workspace!['category']}'
+                          ? '${StoreBranchIdentityRegistry.displayName(c.workspace!['branch'] as String)} / ${c.workspace!['category']}'
                           : 'Inventory / Store Operations',
                       style: TextStyle(
                         fontFamily: 'Roboto',
@@ -1259,14 +1264,26 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
           );
     }
 
+    final query = branchSearch.text.trim().toLowerCase().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
     return [
       ...c.branches.where((branch) => !completed(branch)),
       ...c.branches.where(completed),
-    ];
+    ].where((branch) {
+      if (query.isEmpty) return true;
+      final raw = branch['branch'] as String;
+      return [raw, StoreBranchIdentityRegistry.displayName(raw)].any(
+        (label) =>
+            label.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').contains(query),
+      );
+    }).toList();
   }
 
   Widget directory() {
     if (!nameConfirmed) return identityStep();
+    final branches = orderedBranches();
     return LayoutBuilder(
       builder: (context, size) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1293,7 +1310,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 ),
               ),
               Text(
-                '${c.branches.length} ${c.branches.length == 1 ? 'branch' : 'branches'}',
+                branchSearch.text.trim().isEmpty
+                    ? '${c.branches.length} ${c.branches.length == 1 ? 'branch' : 'branches'}'
+                    : '${branches.length} of ${c.branches.length} branches',
                 style: const TextStyle(
                   fontFamily: 'Roboto',
                   color: muted,
@@ -1308,6 +1327,57 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
             style: TextStyle(fontFamily: 'Roboto', color: muted, fontSize: 14),
           ),
           const SizedBox(height: 22),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: TextField(
+                key: const ValueKey('verification-branch-search'),
+                controller: branchSearch,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  color: ink,
+                  fontSize: 16,
+                ),
+                decoration: field(
+                  'Search by branch name or 71',
+                  label: 'Search branches',
+                  prefix: const Icon(Icons.search_rounded, color: accent),
+                  suffix: branchSearch.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear branch search',
+                          onPressed: () => setState(branchSearch.clear),
+                          icon: const Icon(Icons.close_rounded, color: muted),
+                        ),
+                ).copyWith(filled: true, fillColor: Colors.white),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          if (c.branches.isNotEmpty && branches.isEmpty)
+            surface(
+              Column(
+                children: [
+                  const Icon(Icons.search_off_rounded, color: muted, size: 34),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'No branches match your search.',
+                    style: TextStyle(
+                      fontFamily: 'Roboto',
+                      color: ink,
+                      fontSize: 17,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => setState(branchSearch.clear),
+                    child: const Text('Clear search'),
+                  ),
+                ],
+              ),
+            ),
           if (c.branches.isEmpty)
             surface(
               const Padding(
@@ -1321,7 +1391,6 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
             ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final branches = orderedBranches();
               final width = constraints.maxWidth >= 1050
                   ? (constraints.maxWidth - 22) / 2
                   : constraints.maxWidth;
@@ -1654,7 +1723,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            branch['branch'] as String,
+                            StoreBranchIdentityRegistry.displayName(
+                              branch['branch'] as String,
+                            ),
                             style: const TextStyle(
                               fontFamily: 'Roboto',
                               color: Colors.black,

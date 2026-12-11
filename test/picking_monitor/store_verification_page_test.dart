@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:picking_verification/picking_verification.dart';
 import 'package:daily_order/presentation/store_dashboard/picking_monitor/store_verification_page.dart';
+import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
 
 class DesktopVerificationGateway implements VerificationGateway {
   @override
@@ -96,6 +97,96 @@ class DesktopVerificationGateway implements VerificationGateway {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'branch search is local, uses authoritative 71 labels and sends raw claim names',
+    (t) async {
+      t.view.physicalSize = const Size(1280, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      StoreBranchIdentityRegistry.groups.value = {
+        'HRT CENTER': '71',
+        'WORKING BRANCH': 'APG',
+        'COMPLETED BRANCH': '71',
+      };
+      addTearDown(() => StoreBranchIdentityRegistry.groups.value = {});
+      final gateway = DesktopVerificationGateway();
+      final controller = VerificationController(gateway, '2026-12-10');
+      await t.pumpWidget(
+        MaterialApp(home: StoreVerificationPage(controller: controller)),
+      );
+      await t.pumpAndSettle();
+      final search = find.byKey(const ValueKey('verification-branch-search'));
+      expect(search, findsNothing);
+      await t.enterText(find.byType(TextField), 'Independent verifier');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.text('71 HRT Center'), findsOneWidget);
+      expect(find.text('Working branch'), findsOneWidget);
+      expect(find.text('71 Completed branch'), findsOneWidget);
+      final calls = gateway.calls.length;
+      await t.enterText(search, '71');
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('verification-branch:Working branch')),
+        findsNothing,
+      );
+      expect(find.text('2 of 3 branches'), findsOneWidget);
+      expect(
+        t
+            .getTopLeft(
+              find.byKey(const ValueKey('verification-branch:HRT Center')),
+            )
+            .dy,
+        lessThanOrEqualTo(
+          t
+              .getTopLeft(
+                find.byKey(
+                  const ValueKey('verification-branch:Completed branch'),
+                ),
+              )
+              .dy,
+        ),
+      );
+      StoreBranchIdentityRegistry.groups.value = {
+        'HRT CENTER': 'APG',
+        'COMPLETED BRANCH': '71',
+      };
+      await t.pumpAndSettle();
+      expect(find.text('1 of 3 branches'), findsOneWidget);
+      StoreBranchIdentityRegistry.groups.value = {
+        'HRT CENTER': '71',
+        'COMPLETED BRANCH': '71',
+      };
+      await t.pumpAndSettle();
+      await t.enterText(search, 'not-a-branch');
+      await t.pumpAndSettle();
+      expect(find.text('No branches match your search.'), findsOneWidget);
+      await t.tap(find.text('Clear search'));
+      await t.pumpAndSettle();
+      expect(find.text('Working branch'), findsOneWidget);
+      await t.enterText(search, '  hRt  ');
+      await t.pumpAndSettle();
+      expect(find.text('1 of 3 branches'), findsOneWidget);
+      expect(gateway.calls.length, calls);
+      await expectLater(
+        find.byType(StoreVerificationPage),
+        matchesGoldenFile('goldens/store_verification_branch_search.png'),
+      );
+      await t.tap(find.text('Start scanning'));
+      await t.pumpAndSettle();
+      expect(
+        gateway.calls.lastWhere(
+          (call) => call['p_action'] == 'claim',
+        )['p_branch'],
+        'HRT Center',
+      );
+      expect(find.text('71 HRT Center / General'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'redesigned name and branch views fit desktop zoom and narrow browsers',
     (t) async {
