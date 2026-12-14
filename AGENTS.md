@@ -1,5 +1,220 @@
 # Project instructions
 
+## Requested picking master publication — 2026-12-14
+
+- User authorized publishing these completed picking/scanning updates to master.
+  Scope includes scanner-only access, lower-count warning, preparation-issue review,
+  final export batch repair/priority and previously delivered disconnected mobile
+  recovery. No new Release/APK. All 129 mobile and 64 Store/profile tests plus
+  scoped analysis passed in the exact clean checkout. Server/timeout/performance
+  evidence is documented under docs/export_priority_20261214.md.
+- Keep Recall/Online Overview/workflow byte-identical to the remote baseline;
+  RoleGate adds only scanner routing. Preserve the shared development index and
+  installed migrations. No real order/export/scan/approval write for publication.
+  See docs/picking_publication_20261214.md; local receipts under outputs.
+
+## Export priority over untouched reservations — installed 2026-12-14
+
+- User explicitly prioritizes the exporting prepared branch over other branches'
+  unused Supabase reservations during the mixed legacy/app rollout. They clarified
+  that the displaced OTHER branch gets another real batch if available, otherwise
+  stays without an allocation. The exported file must still contain real available
+  batches; never manufacture a blank-batch row to conceal stock shortage.
+- Installed 20261214073120_export_priority_unstarted_reservations.sql. Eligible
+  donors are current-cycle reserved/prefetched system-owned lines with no handling,
+  scan, result, correction, retained capacity or export plan/hold. Active claims,
+  offline pins, working verification and positive saved counts protect the donor.
+  Confirmed/submitted/prepared work is never displaced. Candidate donor category
+  locks are tried BEFORE ledger/SKU locks; busy categories are skipped/revalidated.
+- Preserve the prepared branch's covered batch first, releasing only what is
+  needed. After its final plan consumes stock, refill donors via normal FEFO.
+  Uncovered donor qty becomes lower/zero reserved capacity, expected order intact,
+  without Not found or fake allocations. Revisions/events record the change; fresh
+  downloads see it. All moves/plans/refill/audit roll back with a failed file.
+- Monitor refresh is deferred within export and coalesced once per affected branch;
+  the previous setting is restored on all exits. Existing 20-second server and
+  5-second lock limits return friendly PT409 errors on timeout/busy stock without
+  partial transfer writes. Repeated exports do not repeat donations or grow holds.
+- One function changed, two revoked private helpers added. 454 other definitions,
+  264 policies, existing grants/owners/security modes and 23 business-table
+  fingerprints stayed identical during activation. No real export or SAMA/Ayla/
+  other branch transfer occurred. The MOLICARE/SAMA move happens only on a real
+  approved Export; do not bypass scanning/Store review to force the example.
+- Disposable tests passed alternative/zero-capacity donors, online/offline/busy
+  protection, late rollback, repeat idempotency and prepared-branch concurrency.
+  A 279-positive-product fixture (118 General/161 Medicine), with all 279 SKUs
+  needing priority, exported Both in 3.408 s, repeated in 1.474 s; a busy SKU
+  failed cleanly in 5.707 s. Injected cancellation AFTER a donor change rolled
+  everything back. These are fixture timings, not a production latency guarantee.
+  Details: docs/export_priority_20261214.md; outputs/export_priority_20261214/.
+
+## Authorized fresh ledger and prepared-branch diagnosis — 2026-12-14
+
+- User requested a fresh real STORE report and inspection of the two prepared
+  branches. Downloaded/validated/published 10,976 APG/68/STORE rows for 2026-12-14
+  through the normal API: request 6dc3ad22-1698-433b-a1cd-fc627585dac2, publication
+  generation 9, SHA256 27d52bba9474e5b3e7cfc4e2b0a1a09bbb8bee9bff2d0d315e3e5bf44f2ec725.
+  Success notification sent. No process/download was active at initial recovery.
+- Completed preparation: AIN-(Br02)-Bateen 02 (General 118, Medicine 161) and COOP
+  (General 35, Medicine 159). Read-only repeatable-read diagnosis against latest
+  stock/current other reservations found Bateen 25 affected positive products
+  (21 Medicine/4 General), including 17 without full available coverage; COOP 10
+  Medicine/0 General, including five without full available coverage. These are
+  per-branch live-snapshot figures, not final simultaneous exports or a guarantee
+  after other jobs/people change stock. No affected batch number was absent;
+  two Bateen batch rows had zero actual stock, other deficits reflect other holds.
+- Background generation-9 work was still progressing: 13 sections done/53 queued,
+  no errors at final check. The normal worker was not modified or manually forced.
+  No review approval, scan finish/reset, real export or export-plan/hold/receipt
+  write occurred; all three export tables still empty. Do not bypass review gates
+  to test a real file. No Release/APK, Git push or web publication.
+- Workbook, API/SMTP receipt, read-only script and complete CSV/JSON diagnosis:
+  outputs/stk_ledger_batch/refresh_review_20261214/. Never rerun publication by
+  guessing a new request if recovering its saved pending-publication receipt.
+
+## Automatic deficit-only export batches — installed 2026-12-14
+
+- User explicitly requires a ready Excel without batch suggestions or Store batch
+  confirmation. Preserve covered batches; retain a partially covered batch's valid
+  amount and replace only its deficit from latest verified APG/68/STORE stock in
+  FEFO order. Do not reshuffle valid batches merely because earlier stock appears.
+  Keep the exact six-column template and prepared totals. A real shortage aborts
+  the whole file/transaction with an English product/Qty error; never invent stock.
+- Installed 20261214062544_export_invalid_batches_refresh.sql. Current-cycle Store
+  and legacy mobile export RPCs now create final plans automatically after their
+  unchanged preparation, verification and Store difference/issue approval gates.
+  No additional approval for batch substitution. Historical export stays read-only;
+  reconciled current lines cannot produce another refreshed transfer file.
+- Category -> ledger SHARE -> sorted existing SKU locks serialize report refresh,
+  concurrent exports and normal allocators. Publication hash/count/cycle must match.
+  Private export_batch_plans/holds/receipts preserve the report provenance and final
+  file. Stock substitutes only the moved original effective commitment and counts
+  additional export holds, preventing double charging or concurrent overbooking.
+  Later quantity increases count their delta; retained branch capacity remains
+  conservative until verified cycle retirement. Physical allocations/results,
+  verification hashes, original operation receipts and preparation Qty stay intact.
+- Repeated exports reuse plans and do not grow duplicate holds/receipts. Extra holds
+  remain branch scoped through the active cycle. Both is one transaction and one
+  unchanged workbook. No per-scan RPC, Submit/import allocation work, polling or
+  new cron. Private tables have RLS/no client grants; scanner-only export denied.
+- Three existing functions changed; 448 other definitions, 264 policies, existing
+  function grants/owners/security modes and 20 business-table fingerprints stayed
+  identical during activation. New tables were empty; zero real export/order/scan/
+  stock writes. API schema reload notified for the now-VOLATILE export endpoints.
+- Disposable tests passed valid/partial/missing/expired batches, exact combined
+  stock across two branches, repeat/legacy/Both exports, shortage rollback/recovery,
+  races, stock visibility, unchanged evidence and scanner/API/RLS boundaries.
+  Actual isolated refreshed rows passed the exact six-column workbook check.
+  Five-product export round trip was 181.47 ms in the fixture, not a full-size SLA.
+  Backend active; no report fetch, Git push, web publication or APK/Release build.
+  See docs/export_batch_refresh_20261214.md; outputs/export_batch_refresh_20261214/.
+
+## Missing/unreadable preparation review — installed 2026-12-14
+
+- User requires Store data entry to clearly review preparer Not found and Barcode
+  unreadable outcomes, prioritizing missing products. These are review issues even
+  when prepared Qty and scanner Qty both equal zero; numeric equality alone must
+  not auto-approve them. Keep these preparation outcomes hidden from the scanner.
+- Installed 20261214061203_verification_preparation_issues_review.sql. The private
+  verification implementation marks matching flagged snapshots pending. Export,
+  monitor and review read also fence preexisting automatic matches with flags,
+  without rewriting scan/history rows. Valid explicit Store approval still opens
+  export; zero quantities remain excluded. Source corrections invalidate approval.
+- Store review defaults include flagged zero/zero items, sorted Not found first,
+  unreadable second, then count differences. Show explicit preparer outcome,
+  availability/barcode instructions and counts. A numeric match must never mask
+  an outstanding preparation issue with a green success message. Review Qty keeps
+  its guarded correction flow; the existing note/confirmation approves the section.
+- Four functions changed; 446 other definitions, all existing grants/owners/configs,
+  264 policies and 19 business-table fingerprints stayed identical. One private
+  revoked immutable JSON flag helper was added. No scan-time RPC, polling, batch
+  release, real order/scan/account write or historical backfill. Original receipts,
+  blind scanner role scope, quantity ceilings and independent people stay intact.
+- All 64 Store/profile tests, final eight review checks, scoped analysis, disposable
+  end-to-end SQL issue/replay/export tests and scanner role/API/RLS checks passed.
+  Server flag check for 4,000 items used 0.682 ms planning and 0.016 ms execution
+  (synthetic constant input, excludes network/full finish). Goldens inspected.
+  Target-project MCP database/advisor access denied; existing direct PG connection
+  used with atomic fingerprints and post-commit readback. Backend active; client
+  source local only, no Git push, web publication or APK/Release build. Details:
+  docs/verification_preparation_issues_20261214.md; outputs/verification_issues_review_20261214/.
+
+## Verification lower-count confirmation — local 2026-12-14
+
+- User now explicitly permits showing the original order Qty only in a lower-count
+  warning on mobile and web. This supersedes the earlier blanket prohibition for
+  this dialog only. Never use preparer Qty for this check; keep preparation Qty
+  hidden and overcount errors generic, with no correct-Qty hint.
+- Compare the cumulative saved total plus the new scan, or the replacement total,
+  with the downloaded original count limit. Below it: show product, Order quantity
+  and Your counted total, then Confirm or Review again. Confirm saves the exact
+  lower total; Review again/back saves nothing and keeps product/barcode/Qty/focus.
+  Equal totals save directly. Repeated scans still cannot exceed the original cap.
+- Hold the existing save lock while confirming and recheck claim/cycle/fencing
+  before persistence. Duplicate dialog answers are ignored. Warning content scrolls
+  for small screens/enlarged text. No per-scan RPC, polling or server change.
+- All 129 mobile and 61 Store/profile tests passed, followed by both focused web
+  checks including the added narrow-screen test; scoped analysis passed. Existing
+  offline, cap, handoff, receipts, role and export gates remain covered. No live
+  camera test, business writes, APK/Release, Git push or web publication.
+  See docs/verification_short_count_20261214.md and outputs with that name.
+
+## Store scanner permission — installed 2026-12-14
+
+- User requested `store_scanner`, showing only Verification Scanning. Web routes
+  it to a standalone shell with Sign out, no full StoreShell/background queries
+  or Recall wrapper. Mobile accepts the role and opens verification identity
+  directly; never restore old preparation caches or expose preparation choices
+  for a known scanner-only account. Cached role is account-scoped presentation
+  metadata from the verified own-profile RPC, never authorization/JWT user data.
+- Installed 20261214044159_store_scanner_role_access.sql. Authoritative API guard
+  allows only own profile, branch display metadata and the two verification RPCs.
+  Preserve revoked private implementations, scoped internal reads and exception
+  cleanup; standalone preparation/review/export calls must remain denied. Keep
+  count ceilings, blind UI, ownership, independent people and durable receipts.
+- Realtime is separately constrained to current verification metadata/channels.
+  Thirteen published tables gained RLS with legacy compatibility policies; all
+  220 old policies, 440 unrelated function hashes and 19 business fingerprints
+  stayed identical. Existing Store/branch permissions were tested unchanged.
+  The API hook must never overwrite an unrelated pre-request hook. No real user
+  assignment, account creation, order, stock or scan writes occurred.
+- Login now reads get_my_app_profile instead of a direct app_users query. For this
+  role use app_users.role='store_scanner', is_active=true, branch optional. Do not
+  assign it to an old web/APK client before the corresponding client is published.
+  New clients remain local: no Git push, web publication or APK/Release this task.
+- All 126 mobile and 60 Store/profile tests passed, plus isolated SQL API/RLS/
+  Realtime/parallel completion tests and scoped analysis. HTTP read checks passed.
+  See docs/store_scanner_role_20261214.md and outputs with that name. Database MCP
+  was denied; existing direct PG connection and explicit validation were used.
+
+## Disconnected preparation archive and Release 1.0.10+11 — 2026-12-11
+
+- User requested old disconnected work retained for review, then a fresh session
+  without Bad state, and explicitly requested a new APK. Old blocked preparation
+  must no longer reopen forever. Preserve account/cycle/claim/server fences.
+- Save the complete old workspace, including frozen pending/open/leave payloads,
+  in immutable account/claim-scoped local archives before detaching its active
+  pointer. Storage inconsistency/failure must fail closed. Idempotent old archive
+  retries cannot erase a newer claim's active pointer or overwrite its workspace.
+  New explicit online claims download fresh server rows; never copy archived local
+  Qty or replay archived upload requests into them. Network-only failure still
+  permits original-device offline resume, not an offline fresh claim.
+- BLoC returns to section choice, clears old displayed quantities, fences dialogs
+  and displays a friendly temporary notice. Branch/section header archive icon
+  opens Saved work for review, read-only on the original device/account. It is not
+  a remote Store upload. Keep the original snapshot and immutable receipts intact.
+- Ayla read-only live check found zero active preparation/scanner claims. No DB
+  migration or business write needed. Store disconnect button is clearer locally;
+  existing expiry, generation, handoff note/confirmation remain. No web publication
+  or Git push was requested by this repair; that button source is local only.
+- APK exports/mobile_order_picking_1.0.10+11_20261211.apk, 70,627,391 bytes,
+  SHA256 82396681ecf9cd311c0ab2da0e1d746801aa156ae2069372f8acbc2ec74a8f74.
+  Signature matches 1.0.9+10; actual APK version/permissions/3 ABIs/ZIP, ML Kit
+  constructors, launcher pixels and recovery AOT checks passed. No physical device
+  test. All 118 mobile tests, 6 focused recovery checks and analysis passed.
+  See docs/mobile_disconnect_recovery_20261211.md and outputs with that name.
+
+
 ## Verification order count ceiling — installed 2026-12-14
 
 - User requested mobile/web scanner totals never exceed the original order,

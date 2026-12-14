@@ -207,6 +207,8 @@ void main() {
       await t.enterText(find.byType(TextField), '2');
       await t.tap(find.text('Save count'));
       await t.pumpAndSettle();
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
       expect(screenController.quantity('P1'), 2);
       expect(find.byType(BlindScannerPage), findsNothing);
       await t.tap(find.text('Scan product'));

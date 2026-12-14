@@ -80,6 +80,8 @@ void main() {
         watch.start();
         await t.testTextInput.receiveAction(TextInputAction.done);
         await t.pumpAndSettle();
+        await t.tap(find.text('Confirm'));
+        await t.pumpAndSettle();
         watch.stop();
         saves.add(watch.elapsedMicroseconds / 1000);
         expect(controller.quantity('P$i'), i);

@@ -51,7 +51,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Offline · Disconnect'));
+      await tester.tap(find.text('Disconnect device'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
       expect(

@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:http/http.dart' show ClientException;
 import '../domain/offline_picking.dart';
+import '../domain/preparation_recovery.dart';
+import 'dart:convert';
 import '../core/date_utils_uae.dart';
 import 'offline_workspace.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,11 +15,71 @@ import '../domain/picking_live.dart';
 import '../domain/batch_pick.dart';
 import '../domain/mobile_order_repository.dart';
 import '../domain/transfer_export.dart';
+import '../domain/verification_account_access.dart';
 import 'mobile_order_local_data_source.dart';
 import 'mobile_order_remote_data_source.dart';
 
 class MobileOrderRepositoryImpl
-    implements MobileOrderRepository, OfflinePicking {
+    implements
+        MobileOrderRepository,
+        OfflinePicking,
+        PreparationRecovery,
+        VerificationAccountAccess {
+  @override
+  bool get verificationOnly => remote.verificationOnly;
+  @override
+  Future<void> loadCachedAccountAccess() => remote.loadCachedAccountAccess();
+  String? _recoveryNotice;
+  @override
+  String? takeRecoveryNotice() {
+    final value = _recoveryNotice;
+    _recoveryNotice = null;
+    return value;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> reviewArchives() async {
+    final account = currentSession?.user.id;
+    if (account == null) return [];
+    final prefs = await SharedPreferences.getInstance();
+    final keys = prefs.getKeys().where(
+      (key) => key.startsWith('offline_pick_archive_v1:$account:'),
+    );
+    final rows = [
+      for (final key in keys)
+        Map<String, dynamic>.from(jsonDecode(prefs.getString(key)!) as Map),
+    ];
+    rows.sort((a, b) => '${b['archived_at']}'.compareTo('${a['archived_at']}'));
+    return rows;
+  }
+
+  Future<void> _archiveDisconnected(OfflineWorkspace w) async {
+    final account = currentSession?.user.id;
+    if (account == null || !w.key.startsWith('offline_pick_v1:$account:')) {
+      throw StateError(
+        'Sign in with the original account to save this review archive.',
+      );
+    }
+    await w.archiveForReview(account);
+    // Do not detach a newer workspace if an older asynchronous call finishes.
+    if (_offline == w ||
+        (_offline?.key == w.key &&
+            (_offline?.data['lease'] as Map?)?['claim_id'] ==
+                (w.data['lease'] as Map)['claim_id'])) {
+      _offline = null;
+      _items = [];
+    }
+    if (remote.activeLease?.id == (w.data['lease'] as Map)['claim_id']) {
+      remote.clearLocalLease();
+    }
+    _recoveryNotice = PreparationArchived.message;
+  }
+
+  Future<Never> _archiveAndNotify(OfflineWorkspace w) async {
+    await _archiveDisconnected(w);
+    throw const PreparationArchived();
+  }
+
   @override
   Future<List<TransferExportRow>> fetchTransferExport({
     required String branch,
@@ -95,6 +157,14 @@ class MobileOrderRepositoryImpl
   List<MobileOrderItem> _items = [];
   @override
   Future<Map<String, dynamic>?> resumeOffline() async {
+    try {
+      return await _resumeOffline();
+    } on PreparationArchived {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _resumeOffline() async {
     final p = await SharedPreferences.getInstance();
     final key = p.getString('offline_active:${currentSession?.user.id}');
     if (key == null) return null;
@@ -107,6 +177,10 @@ class MobileOrderRepositoryImpl
     if (w == null ||
         (w.data['completed'] == true && w.data['edit_open_pending'] == null) ||
         w.data['closed'] == true) {
+      return null;
+    }
+    if (w.data['blocked'] == true || w.data['archived_to'] != null) {
+      await _archiveDisconnected(w);
       return null;
     }
     _offline = w;
@@ -150,6 +224,10 @@ class MobileOrderRepositoryImpl
         await _offline?.refreshBudgets(() => remote.offlineCall('prepare'));
       } on PostgrestException catch (e) {
         if (!{'PT409', '42501'}.contains(e.code)) rethrow;
+        await _archiveDisconnected(w);
+        return null;
+      } on PreparationArchived {
+        return null;
       } catch (e) {
         if (!_transportFailure(e)) rethrow;
       }
@@ -240,9 +318,14 @@ class MobileOrderRepositoryImpl
     if (cached != null &&
         cached.data['completed'] != true &&
         cached.data['closed'] != true) {
-      if (cached.data['blocked'] == true) {
-        throw StateError(
-          'This device was disconnected. Unsynced work is retained for Store review.',
+      if (cached.data['blocked'] == true ||
+          cached.data['archived_to'] != null) {
+        await _archiveDisconnected(cached);
+        return remote.acquireCategory(
+          branch: branch,
+          date: date,
+          category: category,
+          pickerName: pickerName,
         );
       }
       final lease = Map<String, dynamic>.from(cached.data['lease'] as Map);
@@ -277,7 +360,7 @@ class MobileOrderRepositoryImpl
         return lease;
       } on PostgrestException catch (e) {
         if ({'PT409', '42501'}.contains(e.code)) {
-          await cached.persist({...cached.data, 'blocked': true});
+          return _archiveAndNotify(cached);
         }
         rethrow;
       } on SocketException {
@@ -305,7 +388,7 @@ class MobileOrderRepositoryImpl
       return await remote.renewCategory();
     } on PostgrestException catch (e) {
       if (_offline != null && {'PT409', '42501'}.contains(e.code)) {
-        await _offline!.persist({..._offline!.data, 'blocked': true});
+        return _archiveAndNotify(_offline!);
       }
       rethrow;
     }
@@ -322,7 +405,9 @@ class MobileOrderRepositoryImpl
         return;
       }
       try {
-        if (w.data['completed'] != true && w.data['blocked'] != true) {
+        if (w.data['blocked'] == true || w.data['archived_to'] != null) {
+          await _archiveDisconnected(w);
+        } else if (w.data['completed'] != true) {
           await _pauseOffline(w);
         }
       } finally {
@@ -336,10 +421,17 @@ class MobileOrderRepositoryImpl
 
   Future<void> _pauseOffline(OfflineWorkspace w) async {
     final request = await w.freezeExit();
-    final result = await remote.pauseCategory(
-      request['id'] as String,
-      request['keep'] as bool,
-    );
+    Map<String, dynamic> result;
+    try {
+      result = await remote.pauseCategory(
+        request['id'] as String,
+        request['keep'] as bool,
+      );
+    } on PostgrestException catch (e) {
+      if ({'PT409', '42501'}.contains(e.code)) await _archiveAndNotify(w);
+      rethrow;
+    }
+    if (w.data['archived_to'] != null) throw const PreparationArchived();
     await w.persist({
       ...w.data,
       'leave_pending': null,
@@ -444,11 +536,18 @@ class MobileOrderRepositoryImpl
     final w = _offline!;
     final request = await w.freeze();
     _requireCurrent(DateTime.parse((w.data['lease'] as Map)['date'] as String));
-    final result = await remote.offlineCall(
-      'sync',
-      request: request['id'] as String,
-      rows: request['rows'] as List,
-    );
+    Map<String, dynamic> result;
+    try {
+      result = await remote.offlineCall(
+        'sync',
+        request: request['id'] as String,
+        rows: request['rows'] as List,
+      );
+    } on PostgrestException catch (e) {
+      if ({'PT409', '42501'}.contains(e.code)) await _archiveAndNotify(w);
+      rethrow;
+    }
+    if (w.data['archived_to'] != null) throw const PreparationArchived();
     final rows = List<Map<String, dynamic>>.from(result['lines'] as List);
     await w.persist({
       ...w.data,
@@ -591,9 +690,13 @@ class MobileOrderRepositoryImpl
           if (deniedByOwner) 'blocked': true,
           if (!deniedByOwner) 'edit_open_pending': null,
         });
+        if (e.message.toLowerCase().contains('ownership changed')) {
+          await _archiveAndNotify(w);
+        }
       }
       rethrow;
     }
+    if (w.data['archived_to'] != null) throw const PreparationArchived();
     _requireCurrent(workDate);
     final rows = List<Map<String, dynamic>>.from(result['lines'] as List);
     await w.persist({
@@ -626,6 +729,9 @@ class MobileOrderRepositoryImpl
       try {
         await workspace.refreshBudgets(() => remote.offlineCall('prepare'));
       } catch (e) {
+        if (e is PostgrestException && {'PT409', '42501'}.contains(e.code)) {
+          return _archiveAndNotify(workspace);
+        }
         if (!_transportFailure(e)) rethrow;
       }
       return workspace.lines;

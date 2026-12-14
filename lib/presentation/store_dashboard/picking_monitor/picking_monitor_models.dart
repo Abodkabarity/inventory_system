@@ -77,6 +77,10 @@ class MonitorSection {
       : verification['phase'] == 'completed'
       ? (verificationExportAllowed
             ? 'Verified · Export ready'
+            : missing > 0
+            ? '$missing Not found · Review'
+            : unreadable > 0
+            ? '$unreadable Barcode unreadable · Review'
             : 'Count differences · Review')
       : 'Ready for verification';
   bool get partial => uploaded > 0 && !completed;

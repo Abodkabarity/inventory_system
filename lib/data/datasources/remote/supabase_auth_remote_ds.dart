@@ -20,11 +20,9 @@ class SupabaseAuthRemoteDs {
     final uid = client.auth.currentUser?.id;
     if (uid == null) return null;
 
-    final data = await client
-        .from('app_users')
-        .select('user_id, role, branch_name, zone, is_active')
-        .eq('user_id', uid)
-        .maybeSingle();
+    // Server returns only this account's profile, including scanner-only users
+    // whose direct table access is deliberately blocked.
+    final data = await client.rpc('get_my_app_profile');
 
     if (data == null) return null;
 
@@ -86,7 +84,8 @@ class SupabaseAuthRemoteDs {
     }
 
     // Other back-office roles do not require a branch assignment.
-    if (role == 'inventory' ||
+    if (role == 'store_scanner' ||
+        role == 'inventory' ||
         role == 'purchase' ||
         role == 'category' ||
         role == 'view') {

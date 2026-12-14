@@ -46,7 +46,7 @@ void main() {
               'created_at': '2026-01-01T00:00:00Z',
             },
           };
-        case '/rest/v1/app_users':
+        case '/rest/v1/rpc/get_my_app_profile':
           body = profile;
         case '/rest/v1/rpc/get_my_effective_zones':
           body = zones;
@@ -82,10 +82,10 @@ void main() {
       expect(user.branchName, branch);
       expect(user.isActive, isTrue);
       final query = requests.singleWhere(
-        (uri) => uri.path == '/rest/v1/app_users',
+        (uri) => uri.path == '/rest/v1/rpc/get_my_app_profile',
       );
-      expect(query.queryParameters['user_id'], 'eq.$userId');
-      expect(requests.any((uri) => uri.path.contains('/rpc/')), isFalse);
+      expect(query.queryParameters, isEmpty);
+      expect(requests.any((uri) => uri.path.endsWith('/app_users')), isFalse);
     });
   }
 
@@ -128,7 +128,7 @@ void main() {
     await expectLater(ds.getMeFromAppUsers(), throwsException);
   });
 
-  for (final role in ['inventory', 'purchase', 'category']) {
+  for (final role in ['inventory', 'purchase', 'category', 'store_scanner']) {
     test('$role still logs in without a branch', () async {
       profile!['role'] = role;
 

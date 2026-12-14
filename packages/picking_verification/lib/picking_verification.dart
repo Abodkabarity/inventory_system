@@ -95,6 +95,11 @@ class VerificationCountError implements Exception {
   String toString() => message;
 }
 
+class VerificationShortCount {
+  final num expected, total;
+  const VerificationShortCount({required this.expected, required this.total});
+}
+
 class VerificationController extends ChangeNotifier {
   final VerificationGateway gateway;
   // Mobile is current-cycle only; Store's history/review behavior stays separate.
@@ -449,11 +454,12 @@ class VerificationController extends ChangeNotifier {
     }
   }
 
-  Future<void> record(
+  Future<bool> record(
     BlindProduct product,
     String barcode,
     num qty, {
     bool replace = false,
+    Future<bool> Function(VerificationShortCount)? reviewShort,
   }) async {
     _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
@@ -485,9 +491,29 @@ class VerificationController extends ChangeNotifier {
           total > 10000000) {
         throw const VerificationCountError();
       }
+      if (total < limit && reviewShort != null) {
+        final confirmed = await reviewShort(
+          VerificationShortCount(expected: limit, total: total),
+        );
+        if (!confirmed) return false;
+        // Confirmation applies only to the exact original claim/total/ceiling.
+        // Realtime handoff, route disposal or cycle rollover must fence it.
+        _requireCurrentCycle();
+        if (_disposed ||
+            claim != originalClaim ||
+            fenced ||
+            uncertain ||
+            (replace ? qty : quantity(product.code) + qty) != total ||
+            (workspace?['count_limits'] as Map?)?[product.code] != limit) {
+          throw StateError(
+            'This scan changed. Review the product and try again.',
+          );
+        }
+      }
       final rows = counts.where((r) => r['item_code'] != product.code).toList();
       rows.add({'item_code': product.code, 'qty': total, 'barcode': barcode});
       await _save({...workspace!, 'counts': rows});
+      return true;
     } finally {
       _savingCount = false;
       await _alignCycle();

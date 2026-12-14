@@ -70,6 +70,75 @@ class OfflineWorkspace {
   }
 
   bool _busy = false;
+  Future<void> archiveForReview(String account) async {
+    if (_busy) throw StateError('Wait for the current save, then retry.');
+    _busy = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lease = data['lease'] as Map;
+      final claim = lease['claim_id'] as String;
+      final archiveKey = 'offline_pick_archive_v1:$account:$claim';
+      final stored = prefs.getString(key);
+      if (stored != null &&
+          ((jsonDecode(stored) as Map)['lease'] as Map)['claim_id'] != claim) {
+        if (data['archived_to'] == archiveKey &&
+            prefs.getString(archiveKey) != null) {
+          return;
+        }
+        throw StateError(
+          'This session changed. Keep saved work and contact Store.',
+        );
+      }
+      // Fence editing even when archive storage fails; keep all original rows
+      // and frozen request payloads, and retry persistence before any new claim.
+      if (data['blocked'] != true) {
+        data = {...data, 'blocked': true};
+        await persist(data);
+      }
+      if (data['archived_to'] != archiveKey) {
+        final evidence = jsonEncode({
+          'source_key': key,
+          'account': account,
+          'archived_at': DateTime.now().toUtc().toIso8601String(),
+          'reason': 'Device assignment ended',
+          'workspace': data,
+        });
+        final existing = prefs.getString(archiveKey);
+        // A persisted archive is immutable, including all frozen request IDs.
+        if (existing == null) {
+          if (!await prefs.setString(archiveKey, evidence) ||
+              prefs.getString(archiveKey) != evidence) {
+            throw StateError(
+              'Could not save the review archive. Keep this device data and retry.',
+            );
+          }
+        } else {
+          final saved = jsonDecode(existing) as Map;
+          if (saved['source_key'] != key ||
+              saved['account'] != account ||
+              jsonEncode(saved['workspace']) != jsonEncode(data)) {
+            throw StateError(
+              'The review archive needs recovery. Keep this device data and contact Store.',
+            );
+          }
+        }
+        await persist({...data, 'blocked': true, 'archived_to': archiveKey});
+      } else if (prefs.getString(archiveKey) == null) {
+        throw StateError(
+          'The saved review archive is unavailable. Keep this device data and contact Store.',
+        );
+      }
+      final active = 'offline_active:$account';
+      if (prefs.getString(active) == key && !await prefs.remove(active)) {
+        throw StateError(
+          'The review archive is safe. Retry closing the old session.',
+        );
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
   Future<void> refreshBudgets(
     Future<Map<String, dynamic>> Function() read,
   ) async {

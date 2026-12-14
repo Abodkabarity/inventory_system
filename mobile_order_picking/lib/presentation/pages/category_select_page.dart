@@ -9,6 +9,7 @@ import '../bloc/mobile_order_bloc.dart';
 import '../widgets/brand_header.dart';
 import '../widgets/live_work_badge.dart';
 import '../widgets/reservation_badge.dart';
+import 'preparation_review_archives.dart';
 
 class CategorySelectPage extends StatelessWidget {
   const CategorySelectPage({super.key});
@@ -23,6 +24,9 @@ class CategorySelectPage extends StatelessWidget {
           icon: const Icon(Icons.arrow_back),
         ),
         actions: [
+          PreparationReviewButton(
+            repository: context.read<MobileOrderBloc>().repository,
+          ),
           IconButton(
             onPressed: () =>
                 context.read<MobileOrderBloc>().add(LogoutRequested()),

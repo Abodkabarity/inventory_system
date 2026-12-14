@@ -1,6 +1,7 @@
 import 'package:daily_order/presentation/auth/pages/login_page.dart';
 import 'package:daily_order/presentation/inventory_dashboard/page/inventory_dashboard_page.dart';
 import 'package:daily_order/presentation/store_dashboard/page/store_shell_page.dart';
+import 'presentation/store_dashboard/page/store_scanner_shell_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -66,6 +67,10 @@ class RoleGatePage extends StatelessWidget {
         final role = s.me!.role.toString().trim().toLowerCase();
         final runDate = s.runDate!;
         final branchName = (s.me!.branchName ?? '').trim();
+
+        if (role == 'store_scanner') {
+          return const StoreScannerShellPage();
+        }
 
         if (role == 'store') {
           return StoreShellPage(runDate: runDate);

@@ -16,7 +16,8 @@ import 'pick_list_page.dart';
 import '../widgets/picking_snack_bar.dart';
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  final VerificationController Function()? verificationFactory;
+  const AppShell({super.key, this.verificationFactory});
   @override
   State<AppShell> createState() => _AppShellState();
 }
@@ -65,6 +66,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       builder: (context, state) {
         if (state.status == MobileOrderStatus.unauthenticated) {
           _mode = null;
+          _verification = null;
           return const LoginPage();
         }
 
@@ -76,6 +78,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           return const LoadingPage(text: 'Opening store picking...');
         }
 
+        if (state.status == MobileOrderStatus.verificationOnly) {
+          _mode = 'verify';
+          _verification ??=
+              widget.verificationFactory?.call() ??
+              VerificationController(
+                SupabaseVerificationGateway(Supabase.instance.client),
+                ymd(operationalDateUae()),
+                activeCycleDate: () => ymd(operationalDateUae()),
+              );
+          return VerificationPage(
+            controller: _verification!,
+            onHome: () =>
+                context.read<MobileOrderBloc>().add(LogoutRequested()),
+          );
+        }
         if (_mode == 'verify') {
           return VerificationPage(
             controller: _verification!,

@@ -3,6 +3,7 @@ import '../../core/app_theme.dart';
 import '../../domain/batch_pick.dart';
 import '../../domain/entities.dart';
 import '../../domain/mobile_order_repository.dart';
+import '../../domain/preparation_recovery.dart';
 import '../../core/store_branch_identity_registry.dart';
 import '../bloc/mobile_order_bloc.dart';
 import 'picking_highlights.dart';
@@ -19,6 +20,7 @@ class BatchPickDialog extends StatefulWidget {
   final BatchWorkspace reservation;
   final String scannedBarcode;
   final bool Function()? isWorkspaceCurrent;
+  final VoidCallback? onSessionArchived;
   const BatchPickDialog({
     super.key,
     required this.item,
@@ -29,6 +31,7 @@ class BatchPickDialog extends StatefulWidget {
     required this.reservation,
     required this.scannedBarcode,
     this.isWorkspaceCurrent,
+    this.onSessionArchived,
   });
   @override
   State<BatchPickDialog> createState() => _BatchPickDialogState();
@@ -103,6 +106,11 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
       if (!mounted || widget.isWorkspaceCurrent?.call() == false) return;
       Navigator.pop(context, result);
     } catch (e) {
+      if (e is PreparationArchived) {
+        widget.onSessionArchived?.call();
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       if (mounted) {
         setState(() {
           error = _message(e);
@@ -144,6 +152,11 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
             : 'The new Qty was not saved. Review it and save again.';
       });
     } catch (e) {
+      if (e is PreparationArchived) {
+        widget.onSessionArchived?.call();
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       if (mounted) setState(() => error = _message(e));
     } finally {
       if (mounted) setState(() => busy = false);

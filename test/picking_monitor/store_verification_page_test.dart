@@ -505,6 +505,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
       expect(c.quantity('P1'), 2);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);
       expect(t.widget<TextField>(scan).controller!.text, '');
@@ -524,6 +526,8 @@ void main() {
       await t.enterText(qty, '1');
       await t.pumpAndSettle();
       await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Confirm'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);

@@ -290,9 +290,24 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       return;
     }
     setState(() => saving = true);
+    var saved = false;
     try {
-      await c.record(p, selectedBarcode, qty, replace: replacing);
-      if (mounted) {
+      final token = c.claim;
+      saved = await c.record(
+        p,
+        selectedBarcode,
+        qty,
+        replace: replacing,
+        reviewShort: (review) async => mounted && token == c.claim && !c.fenced
+            ? showVerificationShortCount(
+                context,
+                productName: p.name,
+                expected: review.expected,
+                total: review.total,
+              )
+            : false,
+      );
+      if (mounted && saved) {
         clear();
         notice('Count saved on this device.');
       }
@@ -309,7 +324,12 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         );
       }
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) {
+        setState(() => saving = false);
+        if (!saved && selectedClaim == c.claim && !c.fenced) {
+          focusAfterBuild(qtyFocus);
+        }
+      }
     }
   }
 

@@ -131,6 +131,10 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
     }
   }
 
+  bool missing(Map<String, dynamic> item) => item['not_found'] == true;
+  bool unreadable(Map<String, dynamic> item) =>
+      item['barcode_unreadable'] == true;
+
   @override
   Widget build(BuildContext context) {
     final counts = {
@@ -143,17 +147,39 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
     final different = items
         .where((x) => (counts[x['item_code']] ?? 0) != x['qty'])
         .toList();
+    final missingCount = items.where(missing).length;
+    final unreadableCount = items.where(unreadable).length;
+    bool needsReview(Map<String, dynamic> item) =>
+        missing(item) ||
+        unreadable(item) ||
+        (counts[item['item_code']] ?? 0) != item['qty'];
+    int priority(Map<String, dynamic> item) => missing(item)
+        ? 0
+        : unreadable(item)
+        ? 1
+        : needsReview(item)
+        ? 2
+        : 3;
     final preparers = items
         .map((item) => '${item['prepared_by'] ?? ''}'.trim())
         .where((name) => name.isNotEmpty)
         .toSet()
         .toList();
-    final visible = differencesOnly ? different : items;
+    final visible =
+        (differencesOnly ? items.where(needsReview) : items).toList()
+          ..sort((a, b) {
+            final order = priority(a).compareTo(priority(b));
+            return order != 0
+                ? order
+                : '${a['description']}'.compareTo('${b['description']}');
+          });
     final completed = data?['completed_at'] != null;
     final approved =
         completed &&
         data?['source_changed'] != true &&
         ['matched', 'approved'].contains(data?['review']) &&
+        (data?['review'] == 'approved' ||
+            (missingCount == 0 && unreadableCount == 0)) &&
         data?['phase'] == 'completed';
     final last = DateTime.tryParse('${data?['last_seen']}');
     final lost =
@@ -320,7 +346,7 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                               approved
                                   ? 'Close this review, then choose Excel for ${widget.category}.'
                                   : completed
-                                  ? '1. Compare the quantities below.\n2. Check the physical products. Use Review Qty if the prepared quantity must change.\n3. Add a note, confirm the review and approve to unlock this section.'
+                                  ? '1. Check missing products and unreadable barcodes first, then compare quantities.\n2. Check the physical products. Use Review Qty if the prepared quantity or status must change.\n3. Add a note, confirm the review and approve to unlock this section.'
                                   : 'Wait for the verifier to finish and synchronize the scan.',
                               style: const TextStyle(
                                 fontSize: 14,
@@ -346,7 +372,16 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                             '${data!['verifier'] ?? 'Not assigned'}',
                           ),
                           _metric('Differences', '${different.length}'),
-                          _metric('Review', '${data!['review'] ?? 'Pending'}'),
+                          if (missingCount > 0)
+                            _metric('Not found', '$missingCount'),
+                          if (unreadableCount > 0)
+                            _metric('Barcode unreadable', '$unreadableCount'),
+                          _metric(
+                            'Review',
+                            !approved && data!['review'] == 'matched'
+                                ? 'pending'
+                                : '${data!['review'] ?? 'Pending'}',
+                          ),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -372,13 +407,35 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                           ),
                         ),
                       if (completed) ...[
+                        if (missingCount > 0 || unreadableCount > 0)
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xfffff1ef),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xfff1b7ae),
+                              ),
+                            ),
+                            child: Text(
+                              '${missingCount > 0 ? '$missingCount product(s) marked Not found by the preparer. Check these first. ' : ''}'
+                              '${unreadableCount > 0 ? '$unreadableCount product(s) have unreadable barcodes. Review these too. ' : ''}'
+                              '${approved ? 'Store review approved.' : 'Store confirmation is required even when both quantities are 0.'}',
+                              style: const TextStyle(
+                                color: Color(0xffb3261e),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                         SwitchListTile(
                           activeThumbColor: Colors.white,
                           activeTrackColor: const Color(0xff146be0),
                           inactiveThumbColor: Colors.white,
                           inactiveTrackColor: const Color(0xffbecad8),
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('Show differences only'),
+                          title: const Text('Show differences and issues only'),
                           value: differencesOnly,
                           onChanged: busy
                               ? null
@@ -388,7 +445,7 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                           const Padding(
                             padding: EdgeInsets.all(18),
                             child: Text(
-                              'No count differences.',
+                              'No differences or preparation issues.',
                               textAlign: TextAlign.center,
                             ),
                           ),
@@ -397,7 +454,9 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                             margin: const EdgeInsets.only(bottom: 10),
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: (counts[x['item_code']] ?? 0) != x['qty']
+                              color: missing(x)
+                                  ? const Color(0xfffff1ef)
+                                  : needsReview(x)
                                   ? const Color(0xfffff5e5)
                                   : const Color(0xffeff8f4),
                               borderRadius: BorderRadius.circular(16),
@@ -427,6 +486,27 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                                         ),
                                       ),
                                       Text(x['item_code'] as String),
+                                      if (missing(x) || unreadable(x)) ...[
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          missing(x)
+                                              ? 'Not found by preparer'
+                                              : 'Barcode unreadable by preparer',
+                                          style: TextStyle(
+                                            color: missing(x)
+                                                ? const Color(0xffb3261e)
+                                                : const Color(0xff9a5b00),
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          missing(x)
+                                              ? 'Check availability. If found, use Review Qty to add it.'
+                                              : 'Check the product and barcode. Use Review Qty to correct it.',
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -442,12 +522,21 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                                     ),
                                     const SizedBox(height: 5),
                                     Text(
-                                      'Difference: ${(counts[x['item_code']] ?? 0) - (x['qty'] as num)} BOX',
+                                      (missing(x) || unreadable(x)) &&
+                                              (counts[x['item_code']] ?? 0) ==
+                                                  x['qty']
+                                          ? approved
+                                                ? 'Preparation issue reviewed by Store'
+                                                : 'Preparation issue: Store check required'
+                                          : 'Difference: ${(counts[x['item_code']] ?? 0) - (x['qty'] as num)} BOX',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         color:
                                             (counts[x['item_code']] ?? 0) !=
-                                                x['qty']
+                                                    x['qty'] ||
+                                                (!approved &&
+                                                    (missing(x) ||
+                                                        unreadable(x)))
                                             ? const Color(0xffb3261e)
                                             : const Color(0xff166534),
                                       ),
@@ -510,7 +599,7 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                           title: Text(
                             lost
                                 ? 'Physical handoff confirmed; this device will be disconnected.'
-                                : 'I reviewed every difference and approve the current prepared quantities for export.',
+                                : 'I checked missing products, unreadable barcodes and every quantity difference, and approve the current prepared quantities for export.',
                           ),
                         ),
                         FilledButton.icon(

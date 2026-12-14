@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:mobile_order_picking/data/offline_workspace.dart';
+import 'package:mobile_order_picking/domain/preparation_recovery.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mobile_order_picking/data/mobile_order_remote_data_source.dart';
@@ -482,7 +483,7 @@ void main() {
           category: PickCategory.medicine,
           pickerName: 'Picker',
         ),
-        throwsA(isA<PostgrestException>()),
+        throwsA(isA<PreparationArchived>()),
       );
       final key = repo.offlineKey(
         'TEST',
@@ -490,6 +491,8 @@ void main() {
         PickCategory.medicine,
       );
       expect((await OfflineWorkspace.load(key))!.data['blocked'], true);
+      expect(repo.offlineReady, false);
+      expect((await repo.reviewArchives()).length, 1);
     },
   );
   test(

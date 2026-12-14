@@ -382,7 +382,9 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
                       ),
                       label: Text(
                         s.verificationNeedsReview
-                            ? '${s.category}: Review scan differences'
+                            ? s.missing > 0 || s.unreadable > 0
+                                  ? '${s.category}: Review preparation issues'
+                                  : '${s.category}: Review scan differences'
                             : '${s.category}: ${s.verificationLabel}',
                       ),
                     ),

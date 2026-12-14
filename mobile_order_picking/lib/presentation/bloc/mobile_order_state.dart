@@ -7,6 +7,7 @@ enum MobileOrderStatus {
   branchSelection,
   categorySelection,
   picking,
+  verificationOnly,
 }
 
 class MobileOrderState extends Equatable {

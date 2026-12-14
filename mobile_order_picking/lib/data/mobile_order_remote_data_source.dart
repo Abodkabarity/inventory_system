@@ -61,6 +61,22 @@ class MobileOrderRemoteDataSource {
   }
 
   final SupabaseClient client;
+  String? _roleAccount;
+  String _accountRole = '';
+  bool get verificationOnly =>
+      _roleAccount == currentSession?.user.id &&
+      _accountRole == 'store_scanner';
+
+  Future<void> loadCachedAccountAccess() async {
+    final account = currentSession?.user.id;
+    _roleAccount = account;
+    _accountRole = account == null
+        ? ''
+        : (await SharedPreferences.getInstance()).getString(
+                'mobile-account-role-v1:$account',
+              ) ??
+              '';
+  }
 
   MobileOrderRemoteDataSource(this.client);
 
@@ -86,11 +102,7 @@ class MobileOrderRemoteDataSource {
       throw Exception('Login failed. Please check your email and password.');
     }
 
-    final data = await client
-        .from('app_users')
-        .select('user_id, role, branch_name, is_active')
-        .eq('user_id', uid)
-        .maybeSingle();
+    final data = await client.rpc('get_my_app_profile');
 
     if (data == null) {
       throw Exception(
@@ -105,10 +117,16 @@ class MobileOrderRemoteDataSource {
       throw Exception('This account is inactive. Please contact admin.');
     }
 
-    if (role != 'inventory' && role != 'store') {
-      throw Exception(
-        'This mobile app is only for Inventory and Store users. Current role: ${role.isEmpty ? 'missing' : role}.',
-      );
+    if (role != 'inventory' && role != 'store' && role != 'store_scanner') {
+      throw Exception('This account does not have Store Picking access.');
+    }
+    _roleAccount = uid;
+    _accountRole = role;
+    if (!await (await SharedPreferences.getInstance()).setString(
+      'mobile-account-role-v1:$uid',
+      role,
+    )) {
+      throw StateError('Could not save account access. Please retry.');
     }
   }
 

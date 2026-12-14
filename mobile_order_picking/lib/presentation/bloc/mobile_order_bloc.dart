@@ -1,4 +1,6 @@
 import '../../domain/offline_picking.dart';
+import '../../domain/preparation_recovery.dart';
+import '../../domain/verification_account_access.dart';
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../domain/picking_live.dart';
@@ -21,6 +23,9 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   bool _cycleChanging = false;
 
   bool get _expiredCycle => ymd(state.date) != ymd(currentWorkDate());
+  bool get _verificationOnly =>
+      repository is VerificationAccountAccess &&
+      (repository as VerificationAccountAccess).verificationOnly;
 
   void _scheduleCycleBoundary() {
     _cycleBoundary?.cancel();
@@ -38,7 +43,8 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     WorkCycleChanged event,
     Emitter<MobileOrderState> emit,
   ) async {
-    if (_cycleChanging ||
+    if (_verificationOnly ||
+        _cycleChanging ||
         !_foreground ||
         !_expiredCycle ||
         state.status == MobileOrderStatus.unauthenticated ||
@@ -67,6 +73,31 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   }
 
   int _workspaceUpdates = 0;
+  String? _takeRecoveryNotice() => repository is PreparationRecovery
+      ? (repository as PreparationRecovery).takeRecoveryNotice()
+      : null;
+
+  void _archived(Emitter<MobileOrderState> emit) {
+    _navigationEpoch++;
+    _heartbeat?.cancel();
+    emit(
+      state.copyWith(
+        status: state.selectedBranch.isEmpty
+            ? MobileOrderStatus.branchSelection
+            : MobileOrderStatus.categorySelection,
+        clearCategory: true,
+        clearLease: true,
+        leaseLost: false,
+        batchPicks: const {},
+        picked: const {},
+        busyMessage: '',
+        error: '',
+        info: _takeRecoveryNotice() ?? PreparationArchived.message,
+      ),
+    );
+    add(DirectoryRefreshRequested());
+  }
+
   int _restoreRequests = 0;
   int _navigationEpoch = 0;
   bool _foreground = true;
@@ -220,6 +251,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         emit(state.copyWith(categoryLease: lease, serverReachable: true));
       }
     } catch (e) {
+      if (e is PreparationArchived && state.categoryLease?.id == id) {
+        _archived(emit);
+        return;
+      }
       if (repository is OfflinePicking &&
           (repository as OfflinePicking).offlineReady &&
           e is! PostgrestException) {
@@ -333,6 +368,9 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         ),
       ) {
     on<WorkCycleChanged>(_onCycleChanged);
+    on<PreparationSessionArchived>((event, emit) {
+      if (state.categoryLease?.id == event.claimId) _archived(emit);
+    });
     on<AppStarted>(_onStarted);
     on<LiveDirectoryUpdate>(_onLive);
     on<DirectoryRefreshRequested>(_refreshDirectory);
@@ -397,6 +435,18 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     }
 
     try {
+      if (repository is VerificationAccountAccess) {
+        await (repository as VerificationAccountAccess)
+            .loadCachedAccountAccess();
+        if (_verificationOnly) {
+          emit(
+            MobileOrderState.initial().copyWith(
+              status: MobileOrderStatus.verificationOnly,
+            ),
+          );
+          return;
+        }
+      }
       if (repository is OfflinePicking) {
         final saved = await (repository as OfflinePicking).resumeOffline();
         if (saved != null &&
@@ -451,7 +501,15 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     }
     try {
       await repository.ensureAllowedUser();
-      add(BranchesRequested(date: currentWorkDate()));
+      if (_verificationOnly) {
+        emit(
+          MobileOrderState.initial().copyWith(
+            status: MobileOrderStatus.verificationOnly,
+          ),
+        );
+      } else {
+        add(BranchesRequested(date: currentWorkDate()));
+      }
     } catch (e) {
       await repository.signOut();
       emit(
@@ -479,7 +537,15 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     try {
       await repository.signIn(email: event.email, password: event.password);
       _scheduleCycleBoundary();
-      add(BranchesRequested(date: currentWorkDate()));
+      if (_verificationOnly) {
+        emit(
+          MobileOrderState.initial().copyWith(
+            status: MobileOrderStatus.verificationOnly,
+          ),
+        );
+      } else {
+        add(BranchesRequested(date: currentWorkDate()));
+      }
     } catch (e) {
       emit(
         state.copyWith(
@@ -503,8 +569,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         leaseLost: true,
       ),
     );
-    await _leaveSection();
-    await _presence(null);
+    if (!_verificationOnly) {
+      await _leaveSection();
+      await _presence(null);
+    }
     await _live?.cancel();
     _live = null;
     _liveDate = null;
@@ -520,7 +588,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     BranchesRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
-    if (state.busyMessage.isNotEmpty) return;
+    if (_verificationOnly || state.busyMessage.isNotEmpty) return;
     final requestDate = currentWorkDate();
     emit(
       state.copyWith(
@@ -575,6 +643,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
           error: branches.isEmpty
               ? 'No submitted branches found for ${ymd(requestDate)}.'
               : leaveError ?? '',
+          info: _takeRecoveryNotice() ?? state.info,
         ),
       );
     } catch (e) {
@@ -589,7 +658,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   }
 
   void _onBranchSelected(BranchSelected event, Emitter<MobileOrderState> emit) {
-    if (state.busyMessage.isNotEmpty) return;
+    if (_verificationOnly || state.busyMessage.isNotEmpty) return;
     _navigationEpoch++;
     emit(
       state.copyWith(
@@ -617,6 +686,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     OrderRequested event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_verificationOnly) return;
     if (_expiredCycle) {
       add(WorkCycleChanged());
       return;
@@ -680,6 +750,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     CategorySelected event,
     Emitter<MobileOrderState> emit,
   ) async {
+    if (_verificationOnly) return;
     if (_expiredCycle) {
       add(WorkCycleChanged());
       return;
@@ -736,6 +807,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
         ),
       );
     } catch (e) {
+      if (e is PreparationArchived && epoch == _navigationEpoch) {
+        _archived(emit);
+        return;
+      }
       await repository.releaseCategory().catchError((Object _) {});
       if (epoch == _navigationEpoch) {
         emit(state.copyWith(busyMessage: '', error: _cleanError(e)));
@@ -800,6 +875,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
           epoch != _navigationEpoch ||
           requestId != _restoreRequests ||
           state.categoryLease?.id != requested.categoryLease?.id) {
+        return;
+      }
+      if (e is PreparationArchived) {
+        _archived(emit);
         return;
       }
       emit(state.copyWith(error: _cleanError(e)));
@@ -923,6 +1002,10 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
       );
     } catch (e) {
       if (epoch != _navigationEpoch) return;
+      if (e is PreparationArchived) {
+        _archived(emit);
+        return;
+      }
       emit(
         state.copyWith(
           status: MobileOrderStatus.picking,
@@ -940,7 +1023,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
   String _cleanError(Object error) {
     final raw = error
         .toString()
-        .replaceFirst(RegExp(r'^Exception:\s*'), '')
+        .replaceFirst(RegExp(r'^(Exception|Bad state):\s*'), '')
         .trim();
     final postgrest = RegExp(
       r'PostgrestException\(message:\s*(.*?),\s*code:',

@@ -8,6 +8,7 @@ import '../bloc/mobile_order_bloc.dart';
 import '../widgets/live_work_badge.dart';
 import '../widgets/reservation_badge.dart';
 import '../../verification/workspace_visuals.dart';
+import 'preparation_review_archives.dart';
 
 const _ink = Color(0xff113047);
 const _accent = Color(0xff155b80);
@@ -94,6 +95,7 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
                   icon: const Icon(Icons.arrow_back),
                 ),
           actions: [
+            PreparationReviewButton(repository: bloc.repository),
             IconButton(
               tooltip: 'Refresh branches',
               onPressed: busy

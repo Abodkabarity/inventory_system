@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:picking_verification/picking_verification.dart';
+import 'package:picking_verification/workspace_visuals.dart';
+import 'package:daily_order/presentation/store_dashboard/picking_monitor/store_verification_page.dart';
+import 'store_verification_page_test.dart' show DesktopVerificationGateway;
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('short warning remains usable on narrow enlarged-text screens', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    bool? result;
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showVerificationShortCount(
+                  context,
+                  productName:
+                      'A long pharmacy product name with extended package details',
+                  expected: 4,
+                  total: 3,
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final confirm = t.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Confirm'),
+    );
+    expect(confirm.style!.foregroundColor!.resolve({}), Colors.white);
+    await t.tap(find.text('Review again'));
+    await t.pumpAndSettle();
+    expect(result, false);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+  testWidgets(
+    'web undercount uses aggregate; review keeps inputs, exact total saves directly, confirm saves lower total',
+    (t) async {
+      t.view.physicalSize = const Size(1280, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final g = DesktopVerificationGateway()..countLimit = 4;
+      final setup = VerificationController(g, '2026-12-10');
+      await setup.start();
+      await setup.acquire('HRT Center', 'General', 'Verifier');
+      await setup.record(setup.products.first, '0001', 1);
+      setup.dispose();
+      g.offline = true;
+      final c = VerificationController(g, '2026-12-10');
+      await t.pumpWidget(
+        MaterialApp(home: StoreVerificationPage(controller: c)),
+      );
+      await t.pumpAndSettle();
+      final barcode = find.widgetWithText(TextField, 'Barcode');
+      final qty = find.widgetWithText(TextField, 'Counted Qty to add');
+      final calls = g.calls.length;
+      await t.enterText(barcode, '0001');
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+      await t.enterText(qty, '2');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.text('Order quantity: 4 BOX'), findsOneWidget);
+      expect(find.text('Your counted total: 3 BOX'), findsOneWidget);
+      expect(c.quantity('P1'), 1);
+      await t.tap(find.text('Review again'));
+      await t.pumpAndSettle();
+      expect(find.text('Product one'), findsWidgets);
+      expect(t.widget<TextField>(qty).controller!.text, '2');
+      expect(t.widget<TextField>(barcode).controller!.text, '0001');
+      expect(t.widget<TextField>(qty).focusNode!.hasFocus, true);
+      await t.enterText(qty, '3');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(c.quantity('P1'), 4);
+      expect(find.text('Quantity is below the order'), findsNothing);
+      expect(t.widget<TextField>(barcode).focusNode!.hasFocus, true);
+      // Editing a saved total warns against the order, even if preparer Qty differs.
+      await c.record(c.products.first, '0001', 0, replace: true);
+      await t.enterText(barcode, '0001');
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+      await t.enterText(qty, '2');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
+      expect(c.quantity('P1'), 2);
+      expect(g.calls.length, calls);
+      expect(t.widget<TextField>(barcode).controller!.text, '');
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}

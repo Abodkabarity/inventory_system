@@ -16,33 +16,31 @@ class DisconnectDeviceButton extends StatelessWidget {
     required this.controller,
   });
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: () => showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _DisconnectDialog(
-        branch: branch,
-        section: section,
-        controller: controller,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: OutlinedButton.icon(
+      onPressed: () => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _DisconnectDialog(
+          branch: branch,
+          section: section,
+          controller: controller,
+        ),
       ),
-    ),
-    child: const Padding(
-      padding: EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Icon(Icons.link_off, size: 13, color: Color(0xffb3261e)),
-          SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              'Offline · Disconnect',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Color(0xffb3261e),
-              ),
-            ),
-          ),
-        ],
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xffb3261e),
+        backgroundColor: const Color(0xfffff5f4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        minimumSize: const Size(0, 44),
+        side: const BorderSide(color: Color(0xffe8b6b2)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      icon: const Icon(Icons.link_off_rounded, size: 18),
+      label: const Text(
+        'Disconnect device',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
       ),
     ),
   );

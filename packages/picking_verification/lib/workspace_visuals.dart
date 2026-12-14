@@ -1,5 +1,74 @@
 import 'package:flutter/material.dart';
 
+Future<bool> showVerificationShortCount(
+  BuildContext context, {
+  required String productName,
+  required num expected,
+  required num total,
+}) async {
+  var answered = false;
+  String qty(num value) => value == value.truncateToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+  return await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          icon: const Icon(
+            Icons.warning_amber_rounded,
+            color: Color(0xffb66a06),
+            size: 36,
+          ),
+          title: const Text('Quantity is below the order'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  productName,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 16),
+                Text('Order quantity: ${qty(expected)} BOX'),
+                const SizedBox(height: 8),
+                Text('Your counted total: ${qty(total)} BOX'),
+                const SizedBox(height: 16),
+                const Text(
+                  'Confirm this lower quantity, or review the product again.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () {
+                if (answered) return;
+                answered = true;
+                Navigator.pop(ctx, false);
+              },
+              child: const Text('Review again'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff0874ed),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (answered) return;
+                answered = true;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
 Future<void> showVerificationCountError(BuildContext context, String message) =>
     showDialog<void>(
       context: context,

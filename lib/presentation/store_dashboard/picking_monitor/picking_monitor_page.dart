@@ -646,7 +646,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                               ),
                               const SizedBox(height: 5),
                               const Text(
-                                'Excel is locked. Open Review scan differences, check the quantities and approve the section.',
+                                'Excel is locked. Review missing products, unreadable barcodes and quantity differences, then approve the section.',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: Color(0xff66352e),
@@ -922,7 +922,11 @@ class _BranchCard extends StatelessWidget {
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
                     label: Text(
                       branch.scanReviews.isNotEmpty
-                          ? 'Review scan differences'
+                          ? branch.scanReviews.any(
+                                  (s) => s.missing > 0 || s.unreadable > 0,
+                                )
+                                ? 'Review preparation issues'
+                                : 'Review scan differences'
                           : 'Review items',
                       style: const TextStyle(
                         fontSize: 12,

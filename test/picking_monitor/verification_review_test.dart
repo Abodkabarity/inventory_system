@@ -108,8 +108,118 @@ class GuidedReviewRepository extends fixtures.FakeMonitorRepository
   }
 }
 
+class PreparationIssueReviewRepository extends ReviewRepository {
+  bool found = false;
+  @override
+  Future<Map<String, dynamic>> verificationReview(
+    Map<String, dynamic> p,
+  ) async {
+    final result = await super.verificationReview(p);
+    if (p['p_action'] != 'read') return result;
+    return {
+      ...result,
+      // A legacy automatic match must not hide zero/zero preparation issues.
+      'review': 'matched',
+      'items': [
+        {'item_code': 'OK', 'description': 'Matched product', 'qty': 1},
+        {
+          'item_code': 'UNREAD',
+          'description': 'Unreadable product',
+          'qty': 0,
+          'barcode_unreadable': true,
+          'prepared_by': 'Demo Preparation',
+        },
+        {
+          'item_code': 'MISSING',
+          'description': 'Missing product',
+          'qty': found ? 2 : 0,
+          'not_found': !found,
+          'prepared_by': 'Demo Preparation',
+        },
+      ],
+      'counts': [
+        {'item_code': 'OK', 'qty': 1},
+      ],
+    };
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'zero/zero missing and unreadable results stay visible and need explicit review',
+    (t) async {
+      t.view.physicalSize = const Size(1200, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final repo = PreparationIssueReviewRepository()..loseReply = false;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VerificationReviewDialog(
+              repository: repo,
+              branch: 'SAMA',
+              date: '2026-12-14',
+              category: 'Medicine',
+              onCorrect: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Excel locked: Store review required'), findsOneWidget);
+      expect(find.text('Not found by preparer'), findsOneWidget);
+      expect(find.text('Barcode unreadable by preparer'), findsOneWidget);
+      expect(find.text('Matched product'), findsNothing);
+      expect(find.text('Prepared: 0   Scanned: 0'), findsNWidgets(2));
+      expect(
+        t.getTopLeft(find.text('Missing product')).dy,
+        lessThan(t.getTopLeft(find.text('Unreadable product')).dy),
+      );
+      expect(repo.writes, isEmpty);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/preparation_issues_review.png'),
+      );
+      final approve = find.widgetWithText(
+        FilledButton,
+        'Approve & unlock Medicine Excel',
+      );
+      expect(t.widget<FilledButton>(approve).onPressed, isNull);
+      await t.enterText(
+        find.byType(TextField),
+        'Checked shelf: both products unavailable.',
+      );
+      await t.ensureVisible(find.byType(CheckboxListTile));
+      await t.tap(find.byType(CheckboxListTile));
+      await t.pumpAndSettle();
+      await t.ensureVisible(approve);
+      await t.tap(approve);
+      await t.pumpAndSettle();
+      expect(repo.writes.single['p_action'], 'approve');
+      expect(t.takeException(), isNull);
+    },
+  );
+  test(
+    'missing preparation result has explicit monitor status after scanning',
+    () {
+      const section = MonitorSection(
+        category: 'General',
+        required: 1,
+        uploaded: 1,
+        missing: 1,
+        verification: {
+          'phase': 'completed',
+          'review': 'pending',
+          'export_allowed': false,
+        },
+      );
+      expect(section.verificationNeedsReview, true);
+      expect(section.verificationLabel, '1 Not found · Review');
+      expect(MonitorBranch('SAMA', [section]).canExport('General'), false);
+    },
+  );
   testWidgets(
     'empty section keeps its action visible below verification controls at short desktop heights',
     (t) async {
@@ -373,7 +483,10 @@ void main() {
         false,
       );
       expect(repo.writes, isEmpty);
-      expect(find.text('No count differences.'), findsOneWidget);
+      expect(
+        find.text('No differences or preparation issues.'),
+        findsOneWidget,
+      );
       expect(t.takeException(), isNull);
     },
   );

@@ -6,6 +6,7 @@ import '../../core/store_branch_identity_registry.dart';
 import '../../domain/batch_pick.dart';
 import '../../domain/entities.dart';
 import '../../domain/offline_picking.dart';
+import '../../domain/preparation_recovery.dart';
 import '../../domain/scanner_result.dart';
 import '../bloc/mobile_order_bloc.dart';
 import '../widgets/batch_pick_dialog.dart';
@@ -146,6 +147,9 @@ class _PickListPageState extends State<PickListPage> {
             reservation: response,
             scannedBarcode: scanned.barcode,
             isWorkspaceCurrent: () => _currentWorkspace(workspace),
+            onSessionArchived: () => bloc.add(
+              PreparationSessionArchived(workspace.categoryLease!.id),
+            ),
           ),
         );
         if (confirmed != null && mounted && _currentWorkspace(workspace)) {
@@ -194,6 +198,10 @@ class _PickListPageState extends State<PickListPage> {
         if (mounted) bloc.add(BatchWorkspaceChanged(workspace, response));
       }
     } catch (e) {
+      if (e is PreparationArchived) {
+        bloc.add(PreparationSessionArchived(workspace.categoryLease!.id));
+        return;
+      }
       if (mounted && _currentWorkspace(workspace)) {
         final message = e
             .toString()

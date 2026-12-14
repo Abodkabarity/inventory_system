@@ -516,7 +516,21 @@ class _VerificationPageState extends State<VerificationPage>
           if (token != c.claim || c.fenced) {
             throw StateError('This scan is locked. Recover synchronization.');
           }
-          await c.record(p, barcode, qty, replace: replace);
+          return c.record(
+            p,
+            barcode,
+            qty,
+            replace: replace,
+            reviewShort: (review) async =>
+                mounted && token == c.claim && !c.fenced
+                ? showVerificationShortCount(
+                    context,
+                    productName: p.name,
+                    expected: review.expected,
+                    total: review.total,
+                  )
+                : false,
+          );
         },
       ),
     );
@@ -1252,7 +1266,7 @@ class _CountDialog extends StatefulWidget {
   final BlindProduct product;
   final num previous;
   final bool replace;
-  final Future<void> Function(num) onSave;
+  final Future<bool> Function(num) onSave;
   const _CountDialog({
     required this.product,
     required this.previous,
@@ -1268,6 +1282,7 @@ class _CountDialogState extends State<_CountDialog> {
     text: widget.replace ? '${widget.previous}' : '',
   );
   String error = '';
+  final inputFocus = FocusNode();
   bool saving = false;
   Future<void> save() async {
     if (saving) return;
@@ -1283,9 +1298,10 @@ class _CountDialogState extends State<_CountDialog> {
       saving = true;
       error = '';
     });
+    var saved = false;
     try {
-      await widget.onSave(qty);
-      if (mounted) Navigator.pop(context, qty);
+      saved = await widget.onSave(qty);
+      if (mounted && saved) Navigator.pop(context, qty);
     } on VerificationCountError catch (e) {
       if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {
@@ -1293,13 +1309,19 @@ class _CountDialogState extends State<_CountDialog> {
         setState(() => error = 'Could not save this count. Please retry.');
       }
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted && !saved) {
+        setState(() => saving = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) inputFocus.requestFocus();
+        });
+      }
     }
   }
 
   @override
   void dispose() {
     input.dispose();
+    inputFocus.dispose();
     super.dispose();
   }
 
@@ -1322,6 +1344,7 @@ class _CountDialogState extends State<_CountDialog> {
         const SizedBox(height: 18),
         TextField(
           controller: input,
+          focusNode: inputFocus,
           autofocus: true,
           enabled: !saving,
           onSubmitted: (_) => save(),

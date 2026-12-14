@@ -2,6 +2,11 @@ part of 'mobile_order_bloc.dart';
 
 class WorkCycleChanged extends MobileOrderEvent {}
 
+class PreparationSessionArchived extends MobileOrderEvent {
+  final String claimId;
+  const PreparationSessionArchived(this.claimId);
+}
+
 abstract class MobileOrderEvent extends Equatable {
   const MobileOrderEvent();
 
