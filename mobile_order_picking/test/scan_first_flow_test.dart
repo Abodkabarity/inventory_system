@@ -7,6 +7,7 @@ import 'package:mobile_order_picking/presentation/bloc/mobile_order_bloc.dart';
 import 'package:mobile_order_picking/presentation/pages/pick_list_page.dart';
 import 'package:mobile_order_picking/presentation/pages/scanner_page.dart';
 import 'package:mobile_order_picking/presentation/widgets/batch_pick_dialog.dart';
+import 'package:mobile_order_picking/presentation/widgets/manual_barcode_dialog.dart';
 import 'package:mobile_order_picking/presentation/widgets/picking_outcome_style.dart';
 import 'batch_pick_dialog_test.dart' show FakeRepository, item, reserved;
 import 'pick_completion_test.dart' show product;
@@ -61,6 +62,105 @@ Future<(FlowBloc, ValueChanged<List<String>> Function())> start(
 }
 
 void main() {
+  testWidgets(
+    'manual entry stays usable with a small screen, large text and keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: ManualBarcodeDialog(
+              item: item,
+              confirmUnreadable: () async => false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('manual-product-barcode')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('manual-product-barcode')),
+        'WRONG',
+      );
+      await tester.ensureVisible(find.text('Verify barcode'));
+      await tester.tap(find.text('Verify barcode'));
+      await tester.pumpAndSettle();
+      expect(find.text('Barcode does not match this product.'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('manual-barcode-unreadable')),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'manual barcode rejects partial, wrong and SKU entries; registered alternate opens blank Qty once',
+    (tester) async {
+      final repo = FakeRepository();
+      final (_, feed) = await start(tester, repo);
+      await tester.tap(find.byKey(const ValueKey('pick_001')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('barcode-unreadable-button')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('manual-product-barcode'));
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      for (final code in ['', '12', 'WRONG', '001']) {
+        await tester.enterText(field, code);
+        await tester.tap(find.text('Verify barcode'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            code.isEmpty
+                ? 'Enter the full product barcode.'
+                : 'Barcode does not match this product.',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.widget<TextField>(field).controller!.text, code);
+        expect(repo.actions, isEmpty);
+      }
+      // Camera detections cannot complete preparation behind the manual dialog.
+      feed()(['123']);
+      await tester.pumpAndSettle();
+      expect(find.byType(BatchPickDialog), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Barcode does not match this product.'), findsNothing);
+      await tester.enterText(field, 'ALT');
+      await tester.tap(find.byKey(const ValueKey('manual-barcode-unreadable')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'ALT');
+      expect(repo.actions, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['scan_reserve']);
+      expect(find.byType(ScannerPage), findsNothing);
+      expect(find.byType(ManualBarcodeDialog), findsNothing);
+      expect(find.byType(BatchPickDialog), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('actual-picked-qty')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'saving zero closes dialog, marks Not found, shows green feedback and enables update upload',
     (tester) async {
@@ -320,12 +420,22 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(repo.actions, isEmpty);
-        expect(find.byType(AlertDialog), findsOneWidget);
+        if (issue.$2 == 'barcode_unreadable') {
+          expect(find.byType(ManualBarcodeDialog), findsOneWidget);
+          await tester.tap(
+            find.byKey(const ValueKey('manual-barcode-unreadable')),
+          );
+          await tester.pumpAndSettle();
+        }
         feed()(['123']);
         await tester.pumpAndSettle();
         expect(find.byType(BatchPickDialog), findsNothing);
-        await tester.tap(find.text('Cancel'));
+        await tester.tap(find.text('Cancel').last);
         await tester.pumpAndSettle();
+        if (issue.$2 == 'barcode_unreadable') {
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+        }
         expect(find.byType(ScannerPage), findsOneWidget);
         expect(repo.actions, isEmpty);
         await tester.tap(
@@ -338,6 +448,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (issue.$2 == 'barcode_unreadable') {
+          await tester.tap(
+            find.byKey(const ValueKey('manual-barcode-unreadable')),
+          );
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.text('Confirm'));
         await tester.pumpAndSettle();
         expect(repo.actions, [issue.$2]);
@@ -361,13 +477,15 @@ void main() {
     );
   }
   testWidgets(
-    'unreadable uses only the issue confirmation even with a reserved batch',
+    'manual unreadable fallback retains the existing issue confirmation with a reserved batch',
     (tester) async {
       final repo = FakeRepository()..line = reserved();
       await start(tester, repo);
       await tester.tap(find.byKey(const ValueKey('pick_001')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('barcode-unreadable-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('manual-barcode-unreadable')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();

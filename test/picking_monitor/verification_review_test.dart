@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,8 @@ class ReviewRepository implements VerificationReviewRepository {
   bool loseReply = true;
   bool reject = false;
   num preparedQty = 2;
+  num? expectedQty = 4;
+  int reads = 0;
   int revision = 3;
   final writes = <Map<String, dynamic>>[];
   @override
@@ -24,6 +27,7 @@ class ReviewRepository implements VerificationReviewRepository {
     Map<String, dynamic> p,
   ) async {
     if (p['p_action'] == 'read') {
+      reads++;
       return {
         'phase': 'completed',
         'review': 'pending',
@@ -37,6 +41,7 @@ class ReviewRepository implements VerificationReviewRepository {
             'item_code': 'P1',
             'description': 'Product one',
             'qty': preparedQty,
+            'expected_qty': expectedQty,
             'prepared_by': 'Demo Preparation',
           },
         ],
@@ -121,10 +126,16 @@ class PreparationIssueReviewRepository extends ReviewRepository {
       // A legacy automatic match must not hide zero/zero preparation issues.
       'review': 'matched',
       'items': [
-        {'item_code': 'OK', 'description': 'Matched product', 'qty': 1},
+        {
+          'item_code': 'OK',
+          'description': 'Matched product',
+          'qty': 1,
+          'expected_qty': 1,
+        },
         {
           'item_code': 'UNREAD',
           'description': 'Unreadable product',
+          'expected_qty': 3,
           'qty': 0,
           'barcode_unreadable': true,
           'prepared_by': 'Demo Preparation',
@@ -132,6 +143,7 @@ class PreparationIssueReviewRepository extends ReviewRepository {
         {
           'item_code': 'MISSING',
           'description': 'Missing product',
+          'expected_qty': 2,
           'qty': found ? 2 : 0,
           'not_found': !found,
           'prepared_by': 'Demo Preparation',
@@ -145,7 +157,48 @@ class PreparationIssueReviewRepository extends ReviewRepository {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    StoreBranchIdentityRegistry.groups.value = const {};
+  });
+  tearDown(() => StoreBranchIdentityRegistry.groups.value = const {});
+  testWidgets(
+    'order reference preserves zero, fractions and unavailable values without extra requests',
+    (t) async {
+      for (final entry in <num?, String>{
+        null: 'Not available',
+        0: '0',
+        2.5: '2.5',
+      }.entries) {
+        final repo = ReviewRepository()..expectedQty = entry.key;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: VerificationReviewDialog(
+                repository: repo,
+                branch: 'SAMA',
+                date: '2026-12-14',
+                category: 'Medicine',
+                onCorrect: (_) async {},
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('review-order-P1')),
+            matching: find.text(entry.value),
+          ),
+          findsOneWidget,
+        );
+        expect(repo.reads, 1);
+        expect(repo.writes, isEmpty);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+      }
+    },
+  );
   testWidgets(
     'zero/zero missing and unreadable results stay visible and need explicit review',
     (t) async {
@@ -172,7 +225,36 @@ void main() {
       expect(find.text('Not found by preparer'), findsOneWidget);
       expect(find.text('Barcode unreadable by preparer'), findsOneWidget);
       expect(find.text('Matched product'), findsNothing);
-      expect(find.text('Prepared: 0   Scanned: 0'), findsNWidgets(2));
+      for (final code in ['UNREAD', 'MISSING']) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('review-prepared-$code')),
+            matching: find.text('0'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('review-scanned-$code')),
+            matching: find.text('0'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('review-order-MISSING')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('review-order-UNREAD')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
       expect(
         t.getTopLeft(find.text('Missing product')).dy,
         lessThan(t.getTopLeft(find.text('Unreadable product')).dy),
@@ -306,7 +388,19 @@ void main() {
       );
       await t.pumpWidget(page());
       await t.pumpAndSettle();
-      expect(find.text('Prepared: 2   Scanned: 1'), findsOneWidget);
+      for (final entry in {
+        'order': '4',
+        'prepared': '2',
+        'scanned': '1',
+      }.entries) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('review-${entry.key}-P1')),
+            matching: find.text(entry.value),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(find.text('Prepared by'), findsOneWidget);
       expect(find.text('Demo Preparation'), findsOneWidget);
       expect(find.text('Scanned by'), findsOneWidget);
@@ -380,7 +474,19 @@ void main() {
       expect(repo.writes.length, 1);
       await t.tap(find.text('Refresh rejected review'));
       await t.pumpAndSettle();
-      expect(find.text('Prepared: 2   Scanned: 1'), findsOneWidget);
+      for (final entry in {
+        'order': '4',
+        'prepared': '2',
+        'scanned': '1',
+      }.entries) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('review-${entry.key}-P1')),
+            matching: find.text(entry.value),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(repo.writes.length, 1);
       expect(
         t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
@@ -468,6 +574,10 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      StoreBranchIdentityRegistry.groups.value = const {'SPANISH': '71'};
+      await t.pumpAndSettle();
+      expect(find.text('71 SPANISH'), findsOneWidget);
+      expect(repo.reads, 1);
       await t.ensureVisible(find.byType(CheckboxListTile));
       await t.tap(find.byType(CheckboxListTile));
       await t.pumpAndSettle();

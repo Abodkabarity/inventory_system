@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../core/utils/store_branch_identity_registry.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -227,11 +228,17 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          widget.branch,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
+                        ValueListenableBuilder<Map<String, String>>(
+                          valueListenable: StoreBranchIdentityRegistry.groups,
+                          builder: (_, groups, _) => Text(
+                            StoreBranchIdentityRegistry.displayName(
+                              widget.branch,
+                              groups,
+                            ),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ],
@@ -513,12 +520,26 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      'Prepared: ${x['qty']}   Scanned: ${counts[x['item_code']] ?? 0}',
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    Wrap(
+                                      spacing: 16,
+                                      runSpacing: 12,
+                                      children: [
+                                        _quantity(
+                                          'Order Qty',
+                                          x['expected_qty'] as num?,
+                                          'review-order-${x['item_code']}',
+                                        ),
+                                        _quantity(
+                                          'Prepared Qty',
+                                          x['qty'] as num?,
+                                          'review-prepared-${x['item_code']}',
+                                        ),
+                                        _quantity(
+                                          'Scanned Qty',
+                                          counts[x['item_code']] ?? 0,
+                                          'review-scanned-${x['item_code']}',
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 5),
                                     Text(
@@ -640,6 +661,40 @@ class _VerificationReviewDialogState extends State<VerificationReviewDialog> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _quantity(String label, num? value, String key) {
+    final text = value == null
+        ? 'Not available'
+        : value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value.toString();
+    return SizedBox(
+      key: ValueKey(key),
+      width: 98,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: Color(0xff65758b),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            text,
+            style: TextStyle(
+              color: const Color(0xff183952),
+              fontSize: value == null ? 14 : 22,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
       ),
     );
   }

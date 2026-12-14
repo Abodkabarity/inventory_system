@@ -194,10 +194,30 @@ void main() {
       detect(['WRONG']);
       await t.pumpAndSettle();
       expect(
-        find.text('This barcode does not belong to this section.'),
+        find.text(
+          "This product is not in this branch's order. Please check the product.",
+        ),
         findsOneWidget,
       );
       expect(find.byType(TextField), findsNothing);
+      expect(
+        t.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor,
+        Colors.white,
+      );
+      final ok = t.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'OK'),
+      );
+      expect(ok.style!.foregroundColor!.resolve({}), Colors.white);
+      final beforeMismatch = g.calls.length;
+      detect(['OTHER']);
+      detect(['0001']);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(g.calls.length, beforeMismatch);
+      expect(screenController.counts, isEmpty);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.byType(BlindScannerPage), findsOneWidget);
       detect(['0001']);
       await t.pumpAndSettle();
       expect(find.byType(BlindScannerPage), findsNothing);

@@ -1401,7 +1401,7 @@ class _BlindScannerPageState extends State<BlindScannerPage> {
     detectionSpeed: DetectionSpeed.noDuplicates,
   );
   final messages = GlobalKey<ScaffoldMessengerState>();
-  bool entering = false, retrying = false;
+  bool entering = false, retrying = false, showingMismatch = false;
   String last = '';
   DateTime lastAt = DateTime(2000);
   late final token = widget.controller.claim;
@@ -1433,7 +1433,7 @@ class _BlindScannerPageState extends State<BlindScannerPage> {
 
   void warn(String text) => showPickingSnackBar(messages.currentState!, text);
   Future<void> detect(List<String> values) async {
-    if (entering || locked) return;
+    if (entering || showingMismatch || locked) return;
     final codes = values.where((v) => v.trim().isNotEmpty).toList();
     if (codes.isEmpty) return;
     final code = codes.first;
@@ -1445,7 +1445,15 @@ class _BlindScannerPageState extends State<BlindScannerPage> {
     lastAt = DateTime.now();
     final found = widget.controller.lookup(code);
     if (found.isEmpty) {
-      warn('This barcode does not belong to this section.');
+      showingMismatch = true;
+      messages.currentState?.removeCurrentSnackBar();
+      try {
+        await showVerificationWrongProduct(context);
+      } finally {
+        showingMismatch = false;
+        lastAt = DateTime.now();
+        if (mounted) _changed();
+      }
       return;
     }
     setState(() => entering = true);

@@ -1,5 +1,92 @@
 # Project instructions
 
+## Requested Release 1.0.11+12 and scoped publication — 2026-12-14
+
+- User explicitly requested master push and a new APK, then added Wrong product
+  dialog on rejected verification scans in both clients. Include that final
+  change along with manual preparation barcode fallback and Store Order Qty.
+- APK exports/mobile_order_picking_1.0.11+12_20261214.apk, 70,660,159 bytes,
+  SHA256 1dff1ac2fdcc0996be4768086463a64ffd6992b25abe02a9b5f5b1e5edf383be. Signature matches 1.0.10+11; package/version12,
+  ZIP/3 ABIs, ML Kit constructors, five icon pixels and AOT features passed.
+- All final 131 mobile and 45 Store tests and focused analysis passed. Preserve
+  offline/ownership/cycle/receipts, scanner-only routing, blind count ceilings and
+  review/export gates. Rejected scans add no count/RPC; dialog fencing/focus tested.
+- Version installed export .810/.822 history without reactivation or business
+  writes. Keep protected features/workflows, APKs, outputs and unrelated changes
+  out of this scoped publication. No physical camera test or app-store upload.
+  Details: docs/mobile_release_1_0_11_20261214.md; output folder with that name.
+
+## Manual preparation barcode fallback — local 2026-12-14
+
+- Preparation camera Barcode Unreadable now opens empty manual barcode entry.
+  Only complete registered primary/alternate barcodes match; SKU-only input does
+  not bypass it. Matched result reuses normal quantity/edit/upload flow. Wrong
+  input remains editable; red/white notice expires after five seconds.
+- Barcode not readable in that dialog reuses the original issue confirmation,
+  barcode_unreadable outcome and retained reservation path. No Cannot read
+  barcode option. Cancel keeps input/focus; closing manual entry writes nothing.
+  Camera detections are ignored behind dialogs; duplicate completion guarded.
+- No new requests, schema/dependency/business changes or manual-entry audit claim.
+  All 131 mobile tests and focused analysis passed, including 320x568 enlarged
+  text/keyboard, alternate matching, rejected partial/SKU, focus and issues.
+  Source/tests local in both workspaces. No Git push, publication or APK/Release.
+  Details: docs/manual_barcode_preparation_20261214.md.
+
+## Store scan review order reference — local 2026-12-14
+
+- User requested Order Qty alongside Prepared Qty and Scanned Qty for Store
+  difference review. Use existing review items.expected_qty; missing legacy
+  values say Not available, never infer from preparation/counts or invent zero.
+  Keep scanner UI blind and retain current physical review/approval/export gates.
+- Presentation only, with wrapping labels/large values and authoritative live
+  71 branch display metadata. Raw branch scope and exact pending receipts remain.
+  No additional network request, polling, SQL change or business write.
+- All 45 Store picking/verification tests and focused analysis passed. Reviewed
+  both updated goldens, narrow layout, order 4/prepared 2/scanned 1, zero/missing/
+  fractional references, issue review and recovery. No Git push/publication/APK.
+  Details: docs/verification_order_reference_20261214.md.
+
+## Positive-stock export expiry repair — installed 2026-12-14, not pushed
+
+- Duplicate SKU/batch rows let zero-stock dates override positive stock. MOOV
+  A0977 should use 2029-05-01 (47 units), not its zero-row 2029-01-01. Two other
+  exported products had the same defect. Installed
+  20261214082229_export_positive_stock_expiry.sql.
+- Stock chooses positive-only dates with signed totals preserved. Export/raw
+  readers group by expiry, never merge dates into one output, conservatively cap
+  by signed batch totals and deduct other commitments. Choose one usable bucket
+  per SKU/batch; keep unknown expiry compatible. Reclaim validity ignores expired
+  zero-date duplicates. Existing donor guards, locks, receipts and review remain.
+- Disposable regression passed zero/negative/multiple positive expiry cases,
+  unknown expiry, readers, idempotency, unchanged evidence and shortage rollback.
+  Activation preserved 454 other functions, 264 policies, grants and 23 business
+  fingerprints. Four functions changed, no new helper/public API. No real export.
+- Old files/plans are not rewritten; next user Export takes the corrected date.
+  Keep local/uncommitted as user canceled Git for these server-only repairs.
+  No Release/APK, Git push or web publication. Details:
+  docs/export_positive_expiry_20261214.md; outputs/export_positive_expiry_20261214/.
+
+## Overbooked export release repair — installed 2026-12-14, not pushed
+
+- User reported Bateen 02 / 16-01-01920: batch 2746 actual 10, recipient 1,
+  untouched SAMA 16 and SOFITEL 2. The release loop used clamped availability 0,
+  releasing only one unit per donor instead of removing the negative balance.
+- Installed 20261214081040_export_priority_overbooked_release.sql: private raw
+  stock clone preserves all stock/claim/cycle filters but exposes the negative
+  balance only to reclaim. Normal stock/UI remain clamped. Release calculation
+  now accounts for the excess: 1 - (-8) = 9. Eligibility, locks, prepared/offline
+  protection, audit/refill, timeout/approval gates and idempotency are unchanged.
+- Exact disposable 10/1/16+2 regression reproduced old failure, then released 9
+  from donor 16, leaving 7 and 2, and exported 1 in 206.5 ms round trip. Repeat
+  idempotency, larger-release rollback and private ACL passed. Activation preserved
+  456 other functions, 264 policies, all grants/owners/security modes and 23
+  business fingerprints. No real export was performed by the agent. Post-commit
+  read showed available Qty 1 for the live product.
+- User subsequently canceled Git publication as unnecessary for a server fix.
+  Keep this repair local/uncommitted; master remains 069cf8d. No Git push,
+  Release/APK, report refresh, manual reservation adjustment or review approval.
+  Details: docs/export_overbooked_20261214.md; outputs/export_overbooked_20261214/.
+
 ## Requested picking master publication — 2026-12-14
 
 - User authorized publishing these completed picking/scanning updates to master.

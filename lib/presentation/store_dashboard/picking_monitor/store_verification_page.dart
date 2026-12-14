@@ -195,7 +195,16 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     barcodeDebounce?.cancel();
     final found = c.lookup(value);
     if (found.isEmpty) {
-      notice('This barcode does not belong to this section.', failed: true);
+      setState(() => entering = true);
+      notices.currentState?.removeCurrentSnackBar();
+      try {
+        await showVerificationWrongProduct(context);
+      } finally {
+        if (mounted) {
+          setState(() => entering = false);
+          focusAfterBuild(scanFocus);
+        }
+      }
       return;
     }
     final claim = c.claim;

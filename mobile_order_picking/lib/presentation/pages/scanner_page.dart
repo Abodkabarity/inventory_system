@@ -8,6 +8,7 @@ import '../../core/scan_utils.dart';
 import '../../domain/entities.dart';
 import '../../domain/scanner_result.dart';
 import '../widgets/picking_snack_bar.dart';
+import '../widgets/manual_barcode_dialog.dart';
 import '../widgets/scanner_camera_error.dart';
 
 class ScannerPage extends StatefulWidget {
@@ -72,11 +73,19 @@ class _ScannerPageState extends State<ScannerPage> {
     if (returned || confirmingIssue) return;
     _messages.currentState?.removeCurrentSnackBar();
     setState(() => confirmingIssue = true);
+    final confirmed = await _askIssue(result);
+    if (!mounted) return;
+    setState(() => confirmingIssue = false);
+    if (confirmed == true) _return(result);
+  }
+
+  Future<bool?> _askIssue(ScannerResult result) async {
     final unreadable = result.kind == ScannerResultKind.barcodeUnreadable;
-    final confirmed = await showDialog<bool>(
+    return await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: Text(unreadable ? 'Barcode unreadable?' : 'Product not found?'),
         content: Text(
@@ -102,9 +111,24 @@ class _ScannerPageState extends State<ScannerPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _enterBarcode() async {
+    if (returned || confirmingIssue) return;
+    _messages.currentState?.removeCurrentSnackBar();
+    setState(() => confirmingIssue = true);
+    final result = await showDialog<ScannerResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ManualBarcodeDialog(
+        item: widget.item,
+        confirmUnreadable: () =>
+            _askIssue(const ScannerResult.barcodeUnreadable()),
+      ),
+    );
     if (!mounted) return;
     setState(() => confirmingIssue = false);
-    if (confirmed == true) _return(result);
+    if (result != null) _return(result);
   }
 
   void _return(ScannerResult result) {
@@ -265,11 +289,7 @@ class _ScannerPageState extends State<ScannerPage> {
                           Expanded(
                             child: ElevatedButton.icon(
                               key: const ValueKey('barcode-unreadable-button'),
-                              onPressed: confirmingIssue
-                                  ? null
-                                  : () => _confirmIssue(
-                                      const ScannerResult.barcodeUnreadable(),
-                                    ),
+                              onPressed: confirmingIssue ? null : _enterBarcode,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xff7539a8),
                                 foregroundColor: Colors.white,

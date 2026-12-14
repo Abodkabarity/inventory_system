@@ -436,6 +436,25 @@ void main() {
       expect(c.workspace!['verifier'], 'Independent verifier');
       final before = gateway.calls.length;
       final scan = find.widgetWithText(TextField, 'Barcode');
+      await t.enterText(scan, 'WRONG');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(find.text('Wrong product'), findsOneWidget);
+      expect(
+        find.text(
+          "This product is not in this branch's order. Please check the product.",
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor,
+        Colors.white,
+      );
+      expect(c.counts, isEmpty);
+      expect(gateway.calls.length, before);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);
       await t.enterText(scan, 'Product one');
       await t.pump(const Duration(milliseconds: 250));
       await t.pumpAndSettle();

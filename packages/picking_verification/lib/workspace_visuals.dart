@@ -69,6 +69,37 @@ Future<bool> showVerificationShortCount(
       false;
 }
 
+Future<void> showVerificationWrongProduct(BuildContext context) {
+  var answered = false;
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      icon: const Icon(Icons.error_outline, color: Color(0xffb3261e), size: 36),
+      title: const Text('Wrong product'),
+      content: const Text(
+        "This product is not in this branch's order. Please check the product.",
+      ),
+      actions: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xff0874ed),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () {
+            if (answered) return;
+            answered = true;
+            Navigator.pop(ctx);
+          },
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> showVerificationCountError(BuildContext context, String message) =>
     showDialog<void>(
       context: context,
