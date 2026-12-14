@@ -1,5 +1,33 @@
 # Project instructions
 
+## Verification order count ceiling — installed 2026-12-14
+
+- User requested mobile/web scanner totals never exceed the original order,
+  including repeated scans, with a generic dialog hiding the correct Qty and no
+  Release. This supersedes the old rule excluding all order quantities from the
+  downloaded workspace: a separate validation-only count_limits map is now cached
+  for offline checks. Never display those limits or preparation Qty in scanner UI.
+- Shared record validates the cumulative persisted total or replacement before
+  saving, retaining existing save concurrency/claim/cycle guards. Legacy cached
+  sessions load limits once under the same owned claim; unavailable limits fail
+  closed. Never reacquire a claim or overwrite unsynced counts for this upgrade.
+- Both clients use a white generic error dialog with a blue/white OK button.
+  Rejected input and old counts remain; mobile persists before closing its Qty
+  dialog. Server revalidates leave/finish from original order totals, preserving
+  mismatch approvals/export gates, independent people, stock and exact receipts.
+  PT422 unfreezes only a definitively rejected intent; transport uncertainty still
+  retains the original payload/UUID. No automatic clipping or quantity hints.
+- Installed 20261214041535_verification_order_count_limits.sql. Two existing
+  functions changed, one private revoked helper added, 440 other function hashes
+  and 16 business-table fingerprints unchanged. Read-back matched current source.
+  No real test order/scan, batch release or history update. MCP SQL/advisors denied
+  access; existing direct PG connection and explicit privilege checks were used.
+- All 123 mobile tests, all 39 Store tests and final 10 affected Store checks passed,
+  plus disposable SQL guards/replay/export checks and focused analysis. A 4,000-item
+  fixture kept zero scan/save RPCs and persisted restart. No physical camera test.
+  Client changes local only: no Release/APK, Git push or web publication. Details:
+  docs/verification_count_limits_20261214.md; evidence under outputs with that name.
+
 ## Submit legacy-trigger repair — installed 2026-12-11
 
 - The atomic Submit rollout exposed inherited empty-search-path failures in three

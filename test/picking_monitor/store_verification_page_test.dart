@@ -13,6 +13,7 @@ class DesktopVerificationGateway implements VerificationGateway {
   final calls = <Map<String, dynamic>>[];
   bool offline = false;
   bool preparationComplete = true;
+  num countLimit = 100;
   @override
   Stream<void> watch(String date) => const Stream.empty();
   @override
@@ -78,6 +79,7 @@ class DesktopVerificationGateway implements VerificationGateway {
         'revision': 1,
         'phase': 'working',
         'counts': <dynamic>[],
+        'count_limits': {'P1': countLimit},
         'catalog': [
           {
             'item_code': 'P1',

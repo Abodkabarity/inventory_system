@@ -149,6 +149,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   Future<void> run(Future<void> Function() action) async {
     try {
       await action();
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {
       if (mounted) {
         notice(
@@ -281,7 +283,10 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     if (locked || p == null || selectedClaim != c.claim) return;
     final qty = num.tryParse(quantity.text.trim());
     if (qty == null || !qty.isFinite || qty < 0 || qty > 10000000) {
-      notice('Enter a valid quantity in BOX.', failed: true);
+      await showVerificationCountError(
+        context,
+        VerificationCountError.invalidQuantity,
+      );
       return;
     }
     setState(() => saving = true);
@@ -290,6 +295,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       if (mounted) {
         clear();
         notice('Count saved on this device.');
+      }
+    } on VerificationCountError catch (e) {
+      if (mounted) {
+        await showVerificationCountError(context, e.message);
+        if (mounted) qtyFocus.requestFocus();
       }
     } catch (_) {
       if (mounted) {

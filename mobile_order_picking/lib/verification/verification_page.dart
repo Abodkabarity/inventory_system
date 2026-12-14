@@ -105,6 +105,8 @@ class _VerificationPageState extends State<VerificationPage>
   Future<void> run(Future<void> Function() action) async {
     try {
       await action();
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {
       if (mounted) {
         showPickingSnackBar(
@@ -510,13 +512,16 @@ class _VerificationPageState extends State<VerificationPage>
         product: p,
         previous: c.quantity(p.code),
         replace: replace,
+        onSave: (qty) async {
+          if (token != c.claim || c.fenced) {
+            throw StateError('This scan is locked. Recover synchronization.');
+          }
+          await c.record(p, barcode, qty, replace: replace);
+        },
       ),
     );
     if (qty == null || !mounted || token != c.claim || c.fenced) return;
-    await run(() async {
-      await c.record(p, barcode, qty, replace: replace);
-      if (mounted) success('Count saved on this device.');
-    });
+    success('Count saved on this device.');
   }
 
   void success(String message) {
@@ -1247,10 +1252,12 @@ class _CountDialog extends StatefulWidget {
   final BlindProduct product;
   final num previous;
   final bool replace;
+  final Future<void> Function(num) onSave;
   const _CountDialog({
     required this.product,
     required this.previous,
     this.replace = false,
+    required this.onSave,
   });
   @override
   State<_CountDialog> createState() => _CountDialogState();
@@ -1261,6 +1268,35 @@ class _CountDialogState extends State<_CountDialog> {
     text: widget.replace ? '${widget.previous}' : '',
   );
   String error = '';
+  bool saving = false;
+  Future<void> save() async {
+    if (saving) return;
+    final qty = num.tryParse(input.text.trim());
+    if (qty == null || !qty.isFinite || qty < 0 || qty > 10000000) {
+      await showVerificationCountError(
+        context,
+        VerificationCountError.invalidQuantity,
+      );
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = '';
+    });
+    try {
+      await widget.onSave(qty);
+      if (mounted) Navigator.pop(context, qty);
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not save this count. Please retry.');
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
   void dispose() {
     input.dispose();
@@ -1287,6 +1323,8 @@ class _CountDialogState extends State<_CountDialog> {
         TextField(
           controller: input,
           autofocus: true,
+          enabled: !saving,
+          onSubmitted: (_) => save(),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             suffixText: 'BOX',
@@ -1306,18 +1344,11 @@ class _CountDialogState extends State<_CountDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: saving ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: () {
-          final qty = num.tryParse(input.text.trim());
-          if (qty == null || !qty.isFinite || qty < 0 || qty > 10000000) {
-            setState(() => error = 'Enter a valid quantity');
-            return;
-          }
-          Navigator.pop(context, qty);
-        },
+        onPressed: saving ? null : save,
         child: Text(widget.replace ? 'Update count' : 'Save count'),
       ),
     ],

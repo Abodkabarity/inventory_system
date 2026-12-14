@@ -1,5 +1,26 @@
 import 'package:flutter/material.dart';
 
+Future<void> showVerificationCountError(BuildContext context, String message) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Check entered quantity'),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xff0874ed),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+
 const workspaceNavy = Color(0xff071d3b);
 const workspaceMuted = Color(0xff53677e);
 const workspaceTeal = Color(0xff008b95);

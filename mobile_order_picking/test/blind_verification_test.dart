@@ -15,6 +15,8 @@ class Gateway implements VerificationGateway {
   bool lostLeaveReply = false;
   bool preparationComplete = true;
   bool rejectEarlyFinish = false;
+  bool rejectCount = false, includeLimits = true;
+  num countLimit = 100;
   List<Map<String, dynamic>> savedCounts = [];
   List<Map<String, dynamic>> branches = [];
   final calls = <Map<String, dynamic>>[];
@@ -34,6 +36,17 @@ class Gateway implements VerificationGateway {
         code: 'PT409',
       );
     }
+    if (params['p_action'] == 'limits') {
+      return {
+        'count_limits': {for (var i = 1; i <= 5; i++) 'P$i': countLimit},
+      };
+    }
+    if (rejectCount && ['finish', 'leave'].contains(params['p_action'])) {
+      throw const PostgrestException(
+        message: VerificationCountError.invalidQuantity,
+        code: 'PT422',
+      );
+    }
     if (params['p_action'] == 'finish' && rejectEarlyFinish) {
       throw const PostgrestException(
         message: 'Preparation is still in progress.',
@@ -51,6 +64,8 @@ class Gateway implements VerificationGateway {
         'preparation_complete': preparationComplete,
         'generation': 1,
         'revision': 1,
+        if (includeLimits)
+          'count_limits': {for (var i = 1; i <= 5; i++) 'P$i': countLimit},
         'counts': savedCounts
             .map((row) => Map<String, dynamic>.from(row))
             .toList(),

@@ -23,6 +23,7 @@ class LargeCatalogGateway extends DesktopVerificationGateway {
             'barcodes': ['880${i.toString().padLeft(9, '0')}'],
           },
       ];
+      result['count_limits'] = {for (var i = 1; i <= 4000; i++) 'P$i': 100};
     }
     return result;
   }

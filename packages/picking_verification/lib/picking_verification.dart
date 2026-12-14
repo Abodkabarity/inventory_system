@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
-/// This module never loads preparation items or quantities.
+/// Preparation quantities remain absent. Order ceilings are validation-only.
 abstract class VerificationGateway {
   String get account;
   Future<dynamic> rpc(String name, Map<String, dynamic> params);
@@ -84,6 +84,15 @@ class BlindProduct {
     : code = j['item_code'] as String,
       name = j['name'] as String,
       barcodes = List<String>.from(j['barcodes'] as List);
+}
+
+class VerificationCountError implements Exception {
+  static const invalidQuantity =
+      'The entered quantity is invalid. Please check and try again.';
+  final String message;
+  const VerificationCountError([this.message = invalidQuantity]);
+  @override
+  String toString() => message;
 }
 
 class VerificationController extends ChangeNotifier {
@@ -452,22 +461,68 @@ class VerificationController extends ChangeNotifier {
         'This scan is locked. Recover synchronization or contact Store.',
       );
     }
-    if (!qty.isFinite ||
-        qty < 0 ||
-        qty > 10000000 ||
-        !lookup(barcode).any((p) => p.code == product.code)) {
+    if (!qty.isFinite || qty < 0 || qty > 10000000) {
+      throw const VerificationCountError();
+    }
+    if (!lookup(barcode).any((p) => p.code == product.code)) {
       throw StateError('Enter a valid scanned count.');
     }
-    final rows = counts.where((r) => r['item_code'] != product.code).toList();
-    final total = replace ? qty : quantity(product.code) + qty;
-    if (total > 10000000) throw StateError('Count is too large.');
-    rows.add({'item_code': product.code, 'qty': total, 'barcode': barcode});
     _savingCount = true;
     try {
+      final originalClaim = claim;
+      await _ensureCountLimits();
+      if (claim != originalClaim || fenced || uncertain) {
+        throw StateError('This scan is locked. Recover synchronization.');
+      }
+      _requireCurrentCycle();
+      // Always read our current stored total, never a UI-supplied previous Qty.
+      final total = replace ? qty : quantity(product.code) + qty;
+      final limit = (workspace!['count_limits'] as Map)[product.code];
+      if (limit is! num ||
+          !limit.isFinite ||
+          total > limit ||
+          !total.isFinite ||
+          total > 10000000) {
+        throw const VerificationCountError();
+      }
+      final rows = counts.where((r) => r['item_code'] != product.code).toList();
+      rows.add({'item_code': product.code, 'qty': total, 'barcode': barcode});
       await _save({...workspace!, 'counts': rows});
     } finally {
       _savingCount = false;
       await _alignCycle();
+    }
+  }
+
+  Future<void> _ensureCountLimits() async {
+    if (workspace?['count_limits'] is Map) return;
+    // Upgrade an old downloaded session once online, without reclaiming it or
+    // replacing unsynced counts. Subsequent scans, including offline, are local.
+    final originalClaim = claim;
+    try {
+      final response = await gateway.rpc('mobile_verify', _params('limits'));
+      if (claim != originalClaim || fenced || uncertain || workspace == null) {
+        throw StateError('Verification ownership changed.');
+      }
+      if (response is! Map || response['count_limits'] is! Map) {
+        throw const VerificationCountError(
+          'Connect and reopen this section to validate counted quantities.',
+        );
+      }
+      await _save({...workspace!, 'count_limits': response['count_limits']});
+    } on PostgrestException catch (e) {
+      if (e.code == 'PT409' || e.code == '42501') {
+        fenced = true;
+        changed();
+        rethrow;
+      }
+      throw const VerificationCountError(
+        'Connect and reopen this section to validate counted quantities.',
+      );
+    } on TimeoutException {
+      throw const VerificationCountError(
+        'Connect once to validate this saved session. Your counts are unchanged.',
+      );
     }
   }
 
@@ -551,6 +606,13 @@ class VerificationController extends ChangeNotifier {
       await action();
       connected = true;
     } on PostgrestException catch (e) {
+      if (e.code == 'PT422' && workspace?['pending'] != null) {
+        // Definitive refusal: no receipt committed. Preserve counts for editing.
+        await _save({...workspace!, 'pending': null, 'count_limits': null});
+        message = VerificationCountError.invalidQuantity;
+        connected = true;
+        throw const VerificationCountError();
+      }
       if (e.code == 'PT425' && workspace?['pending']?['p_action'] == 'finish') {
         // A definitive early-finish refusal did not commit a receipt. Let the
         // verifier keep counting instead of trapping them in synchronization.
