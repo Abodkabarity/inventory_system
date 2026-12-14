@@ -141,8 +141,9 @@ void main() {
         reader,
       ).load(DateTime(2026, 12));
       expect(result.branches.length, 2);
-      expect(result.rows.length, 1);
-      expect(result.rows.single.quantity, closeTo(1 + 2 / 3, .000001));
+      expect(result.rows.length, 2);
+      expect(result.rows.map((r) => r.quantity), containsAll([1, 2 / 3]));
+      expect(result.rows.map((r) => r.projects), containsAll(['one', 'two']));
       expect(
         server.requests.any((r) => r.url.path.endsWith('/item_report_apg')),
         false,

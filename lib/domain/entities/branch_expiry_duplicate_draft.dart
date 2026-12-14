@@ -99,13 +99,48 @@ class BranchExpiryDuplicateDraft {
     _entries = _entries.where((e) => !ids.contains(e.id)).toList();
   }
 
-  void merge({BranchExpiryEntry? product}) {
-    final groups = _mergeGroups(product == null ? _entries : rowsFor(product));
+  void merge({
+    BranchExpiryEntry? product,
+    List<BranchExpiryProduct> products = const [],
+  }) {
+    final scope = product == null ? _entries : rowsFor(product);
+    final groups = _mergeGroups(scope);
     if (groups.isEmpty) return;
     _previous = _entries;
     final removed = <String>{};
     final totals = <String, num>{};
+    final handled = <String>{};
+    final catalog = {for (final p in products) p.code: p};
+    final identities = {for (final group in groups) identity(group.first)};
+    // Only an explicit Merge may normalize compatible units to one BOX row.
+    // Otherwise Inventory must retain every project's unresolved quantities.
+    for (final key in identities) {
+      final rows = scope.where((entry) => identity(entry) == key).toList();
+      final item = catalog[rows.first.itemCode];
+      if (item == null ||
+          item.unit.trim().toLowerCase() != 'box' ||
+          rows.map((e) => e.unit.trim().toLowerCase()).toSet().length < 2) {
+        continue;
+      }
+      final boxes =
+          rows.where((e) => e.unit.trim().toLowerCase() == 'box').toList()
+            ..sort((a, b) => a.id.compareTo(b.id));
+      final quantities = rows
+          .map((e) => item.toMainUnit(e.quantity, e.unit))
+          .toList();
+      if (boxes.isEmpty ||
+          quantities.any((q) => q == null || !q.isFinite || q <= 0)) {
+        continue;
+      }
+      final total = quantities.fold<num>(0, (sum, q) => sum + q!);
+      if (!total.isFinite) continue;
+      final survivor = boxes.first.id;
+      totals[survivor] = total;
+      removed.addAll(rows.where((e) => e.id != survivor).map((e) => e.id));
+      handled.addAll(rows.map((e) => e.id));
+    }
     for (final group in groups) {
+      if (handled.contains(group.first.id)) continue;
       group.sort((a, b) => a.id.compareTo(b.id));
       totals[group.first.id] = group.fold<num>(0, (sum, e) => sum + e.quantity);
       removed.addAll(group.skip(1).map((e) => e.id));
@@ -153,7 +188,7 @@ class BranchExpiryDuplicateDraft {
     final groups = <Object, List<Map<String, dynamic>>>{};
     for (final change in changes) {
       groups
-          .putIfAbsent(mergeIdentity(originalById[change['id']]!), () => [])
+          .putIfAbsent(identity(originalById[change['id']]!), () => [])
           .add(change);
     }
     final result = <List<Map<String, dynamic>>>[];

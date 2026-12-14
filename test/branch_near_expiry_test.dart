@@ -1647,10 +1647,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('expiry-confirm')));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('This action cannot be undone.'),
+        find.textContaining('Further changes require Inventory to reopen it.'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('expiry-review-confirm')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('expiry-review-final-confirm')));
       await tester.pumpAndSettle();
       expect(repo.actions, ['review', 'confirm']);
       expect(find.byKey(const ValueKey('expiry-confirm')), findsNothing);

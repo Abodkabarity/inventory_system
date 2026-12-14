@@ -1,5 +1,19 @@
 # Project instructions
 
+## Near Expiry final confirmation and separate reports — publication 2026-12-14
+
+- User authorized the pending Near Expiry web follow-up only. Keep the second
+  confirmation, unresolved project/same-unit duplicates separate in Inventory
+  and Excel, and explicit guarded merge/Undo semantics. Both pages default to
+  the current UAE month on entry. No APK, unrelated feature or schema rollout.
+- Exact isolated checkout passed 103 tests (two existing skips), scoped analysis
+  and reviewed desktop/narrow goldens. Operational November/December cleanup
+  is separate from source publication; preserve private receipts/fences/backups.
+  Details: docs/near_expiry_confirmation_duplicates_20261211.md.
+
+
+
+
 ## Requested Release 1.0.11+12 and scoped publication — 2026-12-14
 
 - User explicitly requested master push and a new APK, then added Wrong product

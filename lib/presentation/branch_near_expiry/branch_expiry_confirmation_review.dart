@@ -36,11 +36,99 @@ class _BranchExpiryConfirmationReviewState
   late BranchExpiryDuplicateDraft _draft = BranchExpiryDuplicateDraft(
     widget.snapshot(),
   );
-  bool _busy = false, _needsRefresh = false;
+  bool _busy = false, _needsRefresh = false, _confirming = false;
   String? _error;
   String _status = 'Saving your review…';
+  Future<bool> _askToConfirm() async {
+    final counts = <String, int>{};
+    for (final entry in _draft.entries) {
+      counts.update(entry.duplicateKey, (n) => n + 1, ifAbsent: () => 1);
+    }
+    final duplicates = counts.values.where((n) => n > 1).length;
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => ValueListenableBuilder(
+            valueListenable: StoreBranchIdentityRegistry.groups,
+            builder: (_, _, _) => AlertDialog(
+              key: const ValueKey('expiry-review-final-prompt'),
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: Text(
+                duplicates > 0
+                    ? 'Duplicates are still present'
+                    : 'Confirm this month?',
+              ),
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${StoreBranchIdentityRegistry.displayName(widget.branchName)} · ${DateFormat('MMMM yyyy').format(_draft.source.month)}',
+                        style: _strong,
+                      ),
+                      const SizedBox(height: 16),
+                      if (duplicates > 0) ...[
+                        Text(
+                          '$duplicates duplicate group${duplicates == 1 ? ' remains' : 's remain'}. Unresolved duplicates will stay separate in the Inventory report. Nothing will be removed or merged automatically.',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF9A5700),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Go back to remove or merge any entries entered by mistake.',
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      const Text(
+                        'Confirming saves your review and locks this month. The branch cannot make more changes unless Inventory reopens it.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  key: const ValueKey('expiry-review-back'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.black),
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Back to review'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('expiry-review-final-confirm'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ExpiryStyle.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  icon: const Icon(Icons.lock_outline),
+                  label: Text(
+                    duplicates > 0
+                        ? 'Confirm with duplicates'
+                        : 'Confirm month',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ) ==
+        true;
+  }
+
   Future<void> _confirm() async {
-    if (_busy || _needsRefresh || _draft.entries.isEmpty) return;
+    if (_busy || _confirming || _needsRefresh || _draft.entries.isEmpty) return;
+    if (widget.lockMonth) {
+      setState(() => _confirming = true);
+      final accepted = await _askToConfirm();
+      if (!mounted) return;
+      setState(() => _confirming = false);
+      if (!accepted) return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -67,7 +155,7 @@ class _BranchExpiryConfirmationReviewState
   }
 
   Future<void> _refresh() async {
-    if (_busy) return;
+    if (_busy || _confirming) return;
     setState(() => _busy = true);
     String? error;
     try {
@@ -130,16 +218,16 @@ class _BranchExpiryConfirmationReviewState
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final disabled = _busy || _needsRefresh;
+    final disabled = _busy || _confirming || _needsRefresh;
     final changes = _draft.changes;
     final removed = changes.where((c) => c['action'] == 'delete').length;
     final cases = _draft.cases;
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && !_confirming,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (!_busy) Navigator.pop(context);
+            if (!_busy && !_confirming) Navigator.pop(context);
           },
         },
         child: Focus(
@@ -265,7 +353,11 @@ class _BranchExpiryConfirmationReviewState
                                 ),
                                 onPressed: disabled || _draft.mergeable.isEmpty
                                     ? null
-                                    : () => setState(() => _draft.merge()),
+                                    : () => setState(
+                                        () => _draft.merge(
+                                          products: widget.products,
+                                        ),
+                                      ),
                                 icon: const Icon(Icons.merge_rounded, size: 19),
                                 label: const Text('Merge all duplicates'),
                               ),
@@ -389,7 +481,7 @@ class _BranchExpiryConfirmationReviewState
                                 ? 'All entries were removed. Use Undo or Cancel. An empty month cannot be confirmed.'
                                 : !widget.lockMonth
                                 ? 'Save review saves these changes. This historical month will stay open.'
-                                : 'Confirm saves your changes and permanently locks this month. Remaining entries stay as shown. This action cannot be undone.',
+                                : 'Confirm saves your review and locks this month. Further changes require Inventory to reopen it.',
                             style: _body,
                           );
                           final actions = Wrap(
@@ -559,7 +651,12 @@ class _BranchExpiryConfirmationReviewState
                   key: ValueKey('expiry-review-merge-${first.id}'),
                   onPressed: disabled || !canMerge
                       ? null
-                      : () => setState(() => _draft.merge(product: first)),
+                      : () => setState(
+                          () => _draft.merge(
+                            product: first,
+                            products: widget.products,
+                          ),
+                        ),
                   style: FilledButton.styleFrom(
                     backgroundColor: ExpiryStyle.primary,
                     foregroundColor: Colors.white,

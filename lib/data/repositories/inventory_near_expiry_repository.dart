@@ -219,6 +219,30 @@ class SupabaseInventoryExpiryReader
 class InventoryNearExpiryRepository {
   InventoryNearExpiryRepository(this.reader);
   final InventoryExpiryReader reader;
+
+  /// Preserve the branch's explicit merge decisions. Different projects never
+  /// collapse into one report row. Repeated rows of the same unit within one
+  /// project also stay separate; do not guess how subunits belong to them.
+  Iterable<BranchExpiryUnitSummary> _reportSummaries(
+    List<BranchExpiryEntry> entries,
+    List<BranchExpiryProduct> products,
+  ) sync* {
+    for (final summary in BranchExpiryUnitSummary.group(entries, products)) {
+      final units = <String>{};
+      final repeated = summary.entries.any(
+        (entry) => !units.add(entry.unit.trim().toLowerCase()),
+      );
+      if (repeated) {
+        for (final entry in summary.entries) {
+          yield BranchExpiryUnitSummary([entry], summary.product);
+        }
+      } else {
+        // A single BOX and its STRIP component are one project's quantity.
+        yield summary;
+      }
+    }
+  }
+
   bool get canReopen => reader is InventoryExpiryMonthActions;
   Future<List<String>> pendingReopens() => reader is InventoryExpiryMonthActions
       ? (reader as InventoryExpiryMonthActions).pendingReopens()
@@ -414,11 +438,7 @@ class InventoryNearExpiryRepository {
     current();
     final rows = <InventoryExpiryRow>[
       for (final (branch, time, entries) in confirmed)
-        for (final summary in BranchExpiryUnitSummary.group(
-          entries,
-          products,
-          combineProjects: true,
-        ))
+        for (final summary in _reportSummaries(entries, products))
           InventoryExpiryRow(
             branch: branch,
             confirmedAt: time,

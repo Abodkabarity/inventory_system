@@ -35,7 +35,7 @@ class InventoryExpiryFakeReader implements InventoryExpiryReader {
   final entries = <String, List<Map<String, dynamic>>>{
     'SAMA': [
       receivedEntry('1'),
-      receivedEntry('2', unit: 'STRIP', quantity: 2, project: 'two'),
+      receivedEntry('2', unit: 'STRIP', quantity: 2),
       receivedEntry('3', code: 'P2', quantity: 4),
     ],
     'Asharej Branch': [receivedEntry('draft-secret', quantity: 999)],
@@ -119,6 +119,54 @@ class InventoryExpiryFakeReader implements InventoryExpiryReader {
 
 void main() {
   final month = DateTime(2026, 12);
+  test(
+    'unresolved project duplicates stay separate; explicit saved merge produces one row',
+    () async {
+      final reader = InventoryExpiryFakeReader();
+      reader.entries['SAMA'] = [
+        receivedEntry('a', quantity: 3, project: 'Front shelves'),
+        receivedEntry('b', quantity: 1, project: 'Back store'),
+        receivedEntry('c', unit: 'STRIP', quantity: 1, project: 'Back store'),
+      ];
+      final repository = InventoryNearExpiryRepository(reader);
+      var report = await repository.load(month);
+      expect(report.rows.length, 2);
+      expect(
+        report.rows.singleWhere((r) => r.projects == 'Front shelves').quantity,
+        3,
+      );
+      expect(
+        report.rows.singleWhere((r) => r.projects == 'Back store').quantity,
+        closeTo(1 + 1 / 3, .000001),
+      );
+      expect(report.rows.every((r) => r.unit == 'BOX'), isTrue);
+      expect(reader.entries['SAMA']!.length, 3);
+      // This is the persisted result after the branch explicitly merges, not a
+      // report-side merge. Deleted source rows no longer appear in guarded loads.
+      reader.entries['SAMA'] = [
+        receivedEntry('a', quantity: 4 + 1 / 3, project: 'Front shelves'),
+      ];
+      report = await repository.load(month);
+      expect(report.rows.length, 1);
+      expect(report.rows.single.quantity, closeTo(4 + 1 / 3, .000001));
+    },
+  );
+  test(
+    'same-unit duplicates inside the same project remain separate, even with subunits',
+    () async {
+      final reader = InventoryExpiryFakeReader();
+      reader.entries['SAMA'] = [
+        receivedEntry('a', quantity: 3),
+        receivedEntry('b', quantity: 3),
+        receivedEntry('c', unit: 'STRIP', quantity: 1),
+      ];
+      final report = await InventoryNearExpiryRepository(reader).load(month);
+      expect(report.rows.length, 3);
+      expect(report.rows.map((r) => r.first.id), containsAll(['a', 'b', 'c']));
+      expect(report.rows.map((r) => r.quantity), containsAll([3, 3, 1 / 3]));
+      expect(report.rows.every((r) => r.unit == 'BOX'), isTrue);
+    },
+  );
   test('default month uses Dubai even across UTC month boundary', () {
     expect(nearExpiryUaeMonth(DateTime.utc(2026, 11, 30, 20, 5)), month);
     expect(

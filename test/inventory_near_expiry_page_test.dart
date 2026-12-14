@@ -56,6 +56,39 @@ void main() {
   });
   tearDown(() => StoreBranchIdentityRegistry.groups.value = {});
   testWidgets(
+    'Inventory grid and export keep confirmed unmerged projects separate',
+    (tester) async {
+      final reader = InventoryExpiryFakeReader();
+      reader.entries['SAMA'] = [
+        receivedEntry('a', quantity: 3, project: 'Front shelves'),
+        receivedEntry('b', quantity: 3, project: 'Back store'),
+      ];
+      List<InventoryExpiryRow>? exported;
+      await openInventoryExpiry(
+        tester,
+        reader,
+        onExport: (_, rows) async => exported = rows,
+      );
+      final grid = tester.widget<SfDataGrid>(find.byType(SfDataGrid));
+      expect(grid.source.rows.length, 2);
+      expect(
+        grid.source.rows.map(
+          (row) => row
+              .getCells()
+              .singleWhere((c) => c.columnName == 'Projects')
+              .value,
+        ),
+        containsAll(['Front shelves', 'Back store']),
+      );
+      await tester.tap(find.byKey(const ValueKey('inventory-expiry-export')));
+      await tester.pumpAndSettle();
+      expect(exported!.length, 2);
+      expect(exported!.map((r) => r.quantity), [3, 3]);
+      expect(reader.entries['SAMA']!.length, 2);
+      expect(tester.takeException(), null);
+    },
+  );
+  testWidgets(
     'current month, confirmed-only grid, column filters and resizing',
     (tester) async {
       final reader = InventoryExpiryFakeReader();

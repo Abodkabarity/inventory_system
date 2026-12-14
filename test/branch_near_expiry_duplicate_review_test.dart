@@ -137,6 +137,15 @@ Future<void> press(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> submitReview(WidgetTester tester) async {
+  await tester.tap(confirm);
+  // Historical Save review has no locking step or second confirmation.
+  if (tester.widget<BranchExpiryConfirmationReview>(review).lockMonth) {
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('expiry-review-final-confirm')));
+  }
+}
+
 void main() {
   setUpAll(() async {
     final root = Platform.environment['FLUTTER_ROOT'] ?? 'C:/flutter';
@@ -153,6 +162,101 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'final prompt warns about unresolved duplicates; Back to review performs no writes and preserves decisions',
+    (tester) async {
+      final repo = repository(twoGroups: true);
+      await open(tester, repo);
+      await press(tester, 'expiry-review-delete-1');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      final prompt = find.byKey(const ValueKey('expiry-review-final-prompt'));
+      expect(prompt, findsOneWidget);
+      expect(find.text('Duplicates are still present'), findsOneWidget);
+      expect(find.textContaining('1 duplicate group remains'), findsOneWidget);
+      expect(
+        find.textContaining('stay separate in the Inventory report'),
+        findsOneWidget,
+      );
+      expect(find.text('Confirm with duplicates'), findsOneWidget);
+      expect(tester.widget<AlertDialog>(prompt).backgroundColor, Colors.white);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('expiry-review-final-confirm')),
+            )
+            .style!
+            .foregroundColor!
+            .resolve({}),
+        Colors.white,
+      );
+      expect(repo.actions, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('expiry-review-back')));
+      await tester.pumpAndSettle();
+      expect(prompt, findsNothing);
+      expect(review, findsOneWidget);
+      expect(repo.actions, isEmpty);
+      expect(repo.confirmed, isFalse);
+      expect(repo.entries.map((e) => e.quantity), [1, 2, 4, 5]);
+      expect(
+        find.byKey(const ValueKey('expiry-review-quantity-1')),
+        findsNothing,
+      );
+      await submitReview(tester);
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['import_excel', 'review', 'confirm']);
+      expect(repo.entries.map((e) => e.quantity), [2, 4, 5]);
+    },
+  );
+
+  testWidgets(
+    'explicit merge uses normal final confirmation; no write until accepted',
+    (tester) async {
+      final repo = repository();
+      await open(tester, repo);
+      await press(tester, 'expiry-review-merge-all');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm this month?'), findsOneWidget);
+      expect(find.text('Confirm with duplicates'), findsNothing);
+      expect(find.text('Confirm month'), findsNWidgets(2));
+      expect(repo.actions, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('expiry-review-final-confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['import_excel', 'confirm']);
+      expect(repo.entries.single.quantity, 3);
+    },
+  );
+
+  for (final size in [const Size(1920, 1080), const Size(390, 844)]) {
+    testWidgets('duplicate final prompt fits ${size.width.toInt()}px', (
+      tester,
+    ) async {
+      final repo = repository();
+      await open(tester, repo, size: size);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('expiry-review-final-confirm')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('expiry-review-back')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(repo.actions, isEmpty);
+      expect(tester.takeException(), null);
+      await expectLater(
+        find.byType(Overlay).first,
+        matchesGoldenFile(
+          'goldens/branch_near_expiry_final_prompt_${size.width.toInt()}.png',
+        ),
+      );
+    });
+  }
 
   testWidgets(
     'Confirm opens all duplicates without writing; cancel discards delete and merge decisions',
@@ -214,7 +318,7 @@ void main() {
         findsOneWidget,
       );
       expect(repo.actions, isEmpty);
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'review', 'confirm']);
       expect(repo.entries.map((e) => e.quantity), [1, 4]);
@@ -232,7 +336,7 @@ void main() {
       final repo = repository(twoGroups: true);
       await open(tester, repo);
       await press(tester, 'expiry-review-delete-1');
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'review', 'confirm']);
       final change = (repo.payloads.first['changes'] as List).single as Map;
@@ -269,7 +373,7 @@ void main() {
             .data,
         '9 BOX',
       );
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'confirm']);
       expect(repo.entries.map((e) => e.quantity), [3, 9]);
@@ -287,7 +391,7 @@ void main() {
       final repo = repository();
       await open(tester, repo);
       expect(repo.actions, isEmpty);
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['review', 'confirm']);
       expect(repo.entries.map((e) => e.quantity), [1, 2]);
@@ -303,7 +407,7 @@ void main() {
         ..changeBeforeFailure = true;
       await open(tester, repo);
       await press(tester, 'expiry-review-merge-all');
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, isEmpty);
       expect(repo.confirmed, isFalse);
@@ -320,7 +424,7 @@ void main() {
             .data,
         '11 BOX',
       );
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'confirm']);
       expect(repo.entries.single.quantity, 11);
@@ -333,7 +437,7 @@ void main() {
       final repo = repository()..failReadAfterSave = true;
       await open(tester, repo);
       await press(tester, 'expiry-review-merge-all');
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel']);
       expect(repo.confirmed, isFalse);
@@ -342,7 +446,7 @@ void main() {
       await tester.tap(find.text('Reload current entries'));
       await tester.pumpAndSettle();
       expect(find.text('No duplicate entries to review'), findsOneWidget);
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'confirm']);
       expect(repo.entries.single.quantity, 3);
@@ -354,14 +458,14 @@ void main() {
     (tester) async {
       final repo = repository()..failAction = 'confirm';
       await open(tester, repo);
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['review']);
       expect(repo.confirmed, isFalse);
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       await tester.tap(find.text('Reload current entries'));
       await tester.pumpAndSettle();
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['review', 'confirm']);
       expect(repo.confirmed, isTrue);
@@ -374,7 +478,7 @@ void main() {
     final repo = repository()..gate = Completer<void>();
     await open(tester, repo);
     await press(tester, 'expiry-review-merge-all');
-    await tester.tap(confirm);
+    await submitReview(tester);
     await tester.pump();
     expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
     expect(
@@ -401,7 +505,7 @@ void main() {
       await open(tester, repo, month: DateTime(2026, 10));
       expect(find.text('Save review'), findsOneWidget);
       await press(tester, 'expiry-review-merge-all');
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel']);
       expect(repo.confirmed, isFalse);
@@ -442,7 +546,7 @@ void main() {
   ) async {
     final repo = repository()..changeAfterReview = true;
     await open(tester, repo);
-    await tester.tap(confirm);
+    await submitReview(tester);
     await tester.pumpAndSettle();
     expect(repo.actions, ['review']);
     expect(repo.confirmed, isFalse);
@@ -458,7 +562,7 @@ void main() {
     (tester) async {
       final repo = repository()..failReadAfterAction = 'confirm';
       await open(tester, repo);
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.confirmed, isTrue);
       expect(find.textContaining('The month was confirmed'), findsOneWidget);
@@ -607,6 +711,73 @@ void main() {
   );
 
   testWidgets(
+    'explicit mixed-unit Merge saves one BOX row; Undo restores original projects and units',
+    (tester) async {
+      final repo = mixedUnits();
+      await open(tester, repo);
+      await press(tester, 'expiry-review-merge-all');
+      expect(repo.actions, isEmpty);
+      expect(
+        find.byKey(const ValueKey('expiry-review-quantity-2')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: review, matching: find.text('3.667 BOX')),
+        findsNWidgets(2),
+      );
+      await press(tester, 'expiry-review-undo');
+      expect(
+        find.byKey(const ValueKey('expiry-review-quantity-2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: review, matching: find.text('1.667 BOX')),
+        findsOneWidget,
+      );
+      await press(tester, 'expiry-review-merge-all');
+      await submitReview(tester);
+      await tester.pumpAndSettle();
+      expect(repo.actions, ['import_excel', 'confirm']);
+      expect(repo.entries.length, 1);
+      expect(repo.entries.single.unit, 'BOX');
+      expect(repo.entries.single.quantity, closeTo(3 + 2 / 3, .000001));
+      final changes = repo.payloads.first['changes'] as List;
+      expect(
+        changes
+            .where((c) => c['action'] == 'delete')
+            .map((c) => c['id'])
+            .toSet(),
+        {'2', 'strip-1'},
+      );
+    },
+  );
+
+  test(
+    'mixed-unit explicit merge stays atomic across the batch limit and never guesses missing conversion',
+    () async {
+      final repo = mixedUnits();
+      final draft = BranchExpiryDuplicateDraft(await repo.load('fixture'));
+      draft.merge(products: repo.products);
+      expect(draft.entries.single.quantity, closeTo(3 + 2 / 3, .000001));
+      expect(() => draft.batches(2), throwsStateError);
+      expect(draft.batches(3).single.length, 3);
+      final invalid = BranchExpiryDuplicateDraft(await repo.load('fixture'));
+      invalid.merge(
+        products: [
+          BranchExpiryProduct({
+            'item_code': repo.entries.first.itemCode,
+            'unit': 'BOX',
+            'subunit': 'STRIP',
+            'subunit_count': 0,
+          }),
+        ],
+      );
+      expect(invalid.entries.map((e) => e.quantity), [3, 2]);
+      expect(invalid.entries.map((e) => e.unit), ['BOX', 'STRIP']);
+    },
+  );
+
+  testWidgets(
     'removing a displayed project BOX quantity removes all its units only for that product and expiry, and Undo restores them',
     (tester) async {
       final repo = mixedUnits();
@@ -631,7 +802,7 @@ void main() {
         findsOneWidget,
       );
       await press(tester, 'expiry-review-delete-1');
-      await tester.tap(confirm);
+      await submitReview(tester);
       await tester.pumpAndSettle();
       expect(repo.actions, ['import_excel', 'confirm']);
       final changes = repo.payloads.first['changes'] as List;
