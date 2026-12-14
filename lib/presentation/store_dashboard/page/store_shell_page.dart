@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../widgets/store_branch_identity.dart';
+import '../widgets/store_logout_button.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../data/datasources/remote/store_remote_ds.dart';
@@ -364,6 +365,13 @@ class _StoreShellPageState extends State<StoreShellPage> {
                         ),
                       ],
                     ),
+                  ),
+                ),
+                const SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
+                    child: StoreLogoutButton(),
                   ),
                 ),
               ],

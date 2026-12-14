@@ -1,5 +1,18 @@
 # Project instructions
 
+## Store Dashboard logout — requested publication 2026-12-14
+
+- User requested a Store Dashboard Log out action matching Inventory/Branch.
+  Added pinned sidebar button with matching Inventory styling; shared existing
+  AuthBloc/SignOut handles authentication. White confirmation, Cancel, disabled
+  repeat actions/loading, success-only login navigation; failure stays in Store
+  with a red/white five-second nonstacking message and explicit retry.
+- No changes to protected Inventory/Branch files, scanner-only shell, auth SDK,
+  permissions, saved picking/scanning state, server or background subscriptions.
+  Four fake-only widget checks and focused analysis passed. No real sign-out.
+  User requested scoped master publication after local validation. No Release/APK,
+  server changes, real sign-out or deployment wait. Preserve latest remote work.
+
 ## Near Expiry final confirmation and separate reports — publication 2026-12-14
 
 - User authorized the pending Near Expiry web follow-up only. Keep the second
