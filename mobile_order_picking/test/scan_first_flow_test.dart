@@ -319,12 +319,29 @@ void main() {
       feed()(['WRONG', '']);
       await tester.pumpAndSettle();
       expect(find.byType(ScannerPage), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
-      final warning = tester.widget<SnackBar>(find.byType(SnackBar));
-      expect(warning.backgroundColor, const Color(0xffb3261e));
-      expect((warning.content as Text).style!.color, Colors.white);
-      expect((warning.content as Text).style!.fontWeight, FontWeight.w800);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        find.text('Barcode read, but it does not match this product.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor,
+        Colors.white,
+      );
+      final ok = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'OK'),
+      );
+      expect(ok.style!.backgroundColor!.resolve({}), AppTheme.deepBlue);
+      expect(ok.style!.foregroundColor!.resolve({}), Colors.white);
+      expect(find.byType(SnackBar), findsNothing);
       expect(repo.actions, isEmpty);
+      feed()(['WRONG', '123']);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(repo.actions, isEmpty);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ScannerPage), findsOneWidget);
       feed()(['WRONG', '123']);
       await tester.pumpAndSettle();
       expect(find.byType(ScannerPage), findsNothing);
@@ -355,7 +372,7 @@ void main() {
     },
   );
   testWidgets(
-    'wrong barcode notice expires without queuing repeated detections; blank scans show nothing',
+    'wrong barcode dialog waits for OK without stacking or closing camera; repeated frames are suppressed',
     (tester) async {
       final repo = FakeRepository();
       final (_, feed) = await start(tester, repo);
@@ -368,29 +385,76 @@ void main() {
         feed()(['WRONG']);
       }
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(find.byType(ScannerPage), findsOneWidget);
       expect(find.byType(BatchPickDialog), findsNothing);
       expect(repo.actions, isEmpty);
       expect(tester.takeException(), isNull);
       await expectLater(
-        find.byType(ScannerPage),
+        find.byType(MaterialApp),
         matchesGoldenFile('goldens/scanner_wrong_barcode.png'),
       );
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tapAt(const Offset(5, 100));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      final ok = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'OK'),
+      );
+      ok.onPressed!();
+      ok.onPressed!();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(ScannerPage), findsOneWidget);
       feed()(['WRONG']);
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
       feed()(['OTHER']);
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(repo.actions, isEmpty);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'mismatch dialog fits small phone with large text; Back and disposal keep scan writes fenced',
+    (tester) async {
+      final repo = FakeRepository();
+      final (_, feed) = await start(tester, repo);
+      await tester.tap(find.byKey(const ValueKey('pick_001')));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      feed()(['WRONG']);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('OK'));
+      expect(
+        find.text('Barcode read, but it does not match this product.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(ScannerPage), findsOneWidget);
+      feed()(['OTHER']);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      feed()(['123']);
+      expect(repo.actions, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      feed()(['123']);
+      await tester.pumpAndSettle();
+      expect(repo.actions, isEmpty);
+      expect(tester.takeException(), isNull);
     },
   );
   for (final issue in [
@@ -532,7 +596,7 @@ void main() {
   testWidgets('camera buttons preserve clear original camera layout', (
     tester,
   ) async {
-    final (_, feed) = await start(tester, FakeRepository());
+    await start(tester, FakeRepository());
     await tester.tap(find.byKey(const ValueKey('pick_001')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -544,8 +608,6 @@ void main() {
     );
     expect(first, second);
     expect(first.height, 68);
-    feed()(['wrong']);
-    await tester.pumpAndSettle();
     await expectLater(
       find.byType(ScannerPage),
       matchesGoldenFile('goldens/scanner_with_issue_buttons.png'),

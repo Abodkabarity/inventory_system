@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'picking_verification.dart' show VerificationMissingScans;
+import 'picking_verification.dart'
+    show VerificationMissingScans, VerificationCountError;
 
 Future<bool> showVerificationShortCount(
   BuildContext context, {
@@ -157,6 +158,165 @@ Future<void> showVerificationCountError(BuildContext context, String message) =>
         ],
       ),
     );
+
+/// Only the verifier's own saved count is displayed; source quantities stay blind.
+class SavedVerificationCountDialog extends StatefulWidget {
+  final String productName;
+  final String itemCode;
+  final num previous;
+  final Future<bool> Function(num) onSave;
+  const SavedVerificationCountDialog({
+    super.key,
+    required this.productName,
+    required this.itemCode,
+    required this.previous,
+    required this.onSave,
+  });
+
+  @override
+  State<SavedVerificationCountDialog> createState() =>
+      _SavedVerificationCountDialogState();
+}
+
+class _SavedVerificationCountDialogState
+    extends State<SavedVerificationCountDialog> {
+  late final input = TextEditingController(text: format(widget.previous));
+  final focus = FocusNode();
+  bool saving = false;
+  String error = '';
+  String format(num value) => value == value.truncateToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
+  Future<void> save() async {
+    if (saving) return;
+    final qty = num.tryParse(input.text.trim());
+    if (qty == null || !qty.isFinite || qty < 0 || qty > 10000000) {
+      await showVerificationCountError(
+        context,
+        VerificationCountError.invalidQuantity,
+      );
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = '';
+    });
+    var saved = false;
+    try {
+      saved = await widget.onSave(qty);
+      if (mounted && saved) Navigator.pop(context, qty);
+    } on VerificationMissingScans catch (e) {
+      if (mounted) await showVerificationMissingScans(context, e);
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not update this count. Please retry.');
+      }
+    } finally {
+      if (mounted && !saved) {
+        setState(() => saving = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) focus.requestFocus();
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    input.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving,
+    child: AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      icon: const Icon(
+        Icons.info_outline_rounded,
+        color: Color(0xff0874ed),
+        size: 36,
+      ),
+      title: const Text('Already scanned'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.productName,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(widget.itemCode),
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xffeaf5ff),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'Previously scanned: ${format(widget.previous)} BOX',
+                  style: const TextStyle(
+                    color: Color(0xff0759ac),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Check the total quantity. Update replaces your previous count.',
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                key: const ValueKey('verification-duplicate-qty'),
+                controller: input,
+                focusNode: focus,
+                autofocus: true,
+                enabled: !saving,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onSubmitted: (_) => save(),
+                decoration: InputDecoration(
+                  labelText: 'Total quantity',
+                  suffixText: 'BOX',
+                  border: const OutlineInputBorder(),
+                  errorText: error.isEmpty ? null : error,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: saving ? null : save,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xff0874ed),
+            foregroundColor: Colors.white,
+          ),
+          icon: Icon(saving ? Icons.hourglass_top : Icons.check),
+          label: const Text('Update'),
+        ),
+      ],
+    ),
+  );
+}
 
 const workspaceNavy = Color(0xff071d3b);
 const workspaceMuted = Color(0xff53677e);

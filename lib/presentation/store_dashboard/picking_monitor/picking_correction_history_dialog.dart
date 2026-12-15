@@ -68,138 +68,146 @@ class _HistoryState extends State<PickingCorrectionHistoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: Colors.white,
-    insetPadding: const EdgeInsets.all(16),
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 700, maxHeight: 740),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DashboardWaveHeader(
-            palette: pickingPalette,
-            modal: true,
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'CORRECTION HISTORY',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 10,
-                            letterSpacing: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          widget.item.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          '${StoreBranchIdentityRegistry.displayName(widget.branch)} · ${widget.item.code}',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close history',
-                    onPressed: () => Navigator.pop(context),
-                    style: IconButton.styleFrom(foregroundColor: Colors.white),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (entries.isEmpty && !busy && error.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(30),
+  Widget build(BuildContext context) => SelectionArea(
+    child: Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 700, maxHeight: 740),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DashboardWaveHeader(
+              palette: pickingPalette,
+              modal: true,
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Row(
+                  children: [
+                    Expanded(
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.history_rounded,
-                            size: 42,
-                            color: Color(0xff957cb9),
-                          ),
-                          SizedBox(height: 12),
-                          Text(
-                            'No corrections yet',
+                          const Text(
+                            'CORRECTION HISTORY',
                             style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                              fontSize: 10,
+                              letterSpacing: 1.4,
                             ),
                           ),
-                          SizedBox(height: 8),
+                          const SizedBox(height: 8),
                           Text(
-                            'Store Qty changes will appear here with their author and time.',
-                            textAlign: TextAlign.center,
+                            widget.item.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            '${StoreBranchIdentityRegistry.displayName(widget.branch)} · ${widget.item.code}',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  for (final e in entries) _entry(e),
-                  if (error.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        error,
-                        style: const TextStyle(color: Color(0xffb3261e)),
+                    SelectionContainer.disabled(
+                      child: IconButton(
+                        tooltip: 'Close history',
+                        onPressed: () => Navigator.pop(context),
+                        style: IconButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.close),
                       ),
                     ),
-                  if (busy)
-                    const Padding(
-                      padding: EdgeInsets.all(22),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  if (!busy && (before != null || error.isNotEmpty))
-                    Center(
-                      child: OutlinedButton.icon(
-                        onPressed: load,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.black,
-                        ),
-                        icon: const Icon(Icons.expand_more),
-                        label: Text(
-                          error.isNotEmpty
-                              ? 'Try again'
-                              : 'Earlier corrections',
-                        ),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 18),
-            child: Text(
-              'Times shown in UAE time. Original preparation records are retained.',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (entries.isEmpty && !busy && error.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(30),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.history_rounded,
+                              size: 42,
+                              color: Color(0xff957cb9),
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'No corrections yet',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Store Qty changes will appear here with their author and time.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    for (final e in entries) _entry(e),
+                    if (error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          error,
+                          style: const TextStyle(color: Color(0xffb3261e)),
+                        ),
+                      ),
+                    if (busy)
+                      const Padding(
+                        padding: EdgeInsets.all(22),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (!busy && (before != null || error.isNotEmpty))
+                      Center(
+                        child: SelectionContainer.disabled(
+                          child: OutlinedButton.icon(
+                            onPressed: load,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.black,
+                            ),
+                            icon: const Icon(Icons.expand_more),
+                            label: Text(
+                              error.isNotEmpty
+                                  ? 'Try again'
+                                  : 'Earlier corrections',
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ],
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 18),
+              child: Text(
+                'Times shown in UAE time. Original preparation records are retained.',
+                style: TextStyle(fontSize: 11, color: Colors.black54),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );

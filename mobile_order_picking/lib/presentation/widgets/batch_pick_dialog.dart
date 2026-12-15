@@ -91,6 +91,10 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
     final maxQty =
         widget.maxOfflineQty ?? (editing ? line.expectedQty : line.qty);
     final amount = num.tryParse(qty.text.trim());
+    if (amount != null && amount.isFinite && amount != amount.truncate()) {
+      setState(() => error = 'Enter whole BOX units only.');
+      return;
+    }
     if (amount == null || !amount.isFinite || amount < 0 || amount > maxQty) {
       setState(() => error = 'Enter the actual Qty from 0 up to $maxQty.');
       return;
@@ -263,7 +267,9 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
       final planned = <BatchAllocation>[];
       for (final batch in widget.batchBudget!) {
         if (remaining <= 0) break;
-        final take = batch.qty < remaining ? batch.qty : remaining;
+        final whole = batch.qty.truncate();
+        final take = whole < remaining ? whole : remaining;
+        if (take <= 0) continue;
         planned.add(BatchAllocation(batchNo: batch.batchNo, qty: take));
         remaining -= take;
       }

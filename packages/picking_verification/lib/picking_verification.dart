@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+export 'employee_id.dart';
+
 /// Preparation references and order ceilings are validation-only, never UI hints.
 abstract class VerificationGateway {
   String get account;

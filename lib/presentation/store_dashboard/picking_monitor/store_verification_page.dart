@@ -81,7 +81,16 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   }
 
   void changed() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        if (!c.hasWork &&
+            nameConfirmed &&
+            !isScannerEmployeeId(confirmedName)) {
+          nameConfirmed = false;
+          name.clear();
+        }
+      });
+    }
   }
 
   @override
@@ -237,6 +246,46 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
           claim != c.claim) {
         return;
       }
+      if (c.counts.any((row) => row['item_code'] == product!.code)) {
+        final duplicate = product;
+        notices.currentState?.removeCurrentSnackBar();
+        final saved = await showDialog<num>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => SavedVerificationCountDialog(
+            productName: duplicate.name,
+            itemCode: duplicate.code,
+            previous: c.quantity(duplicate.code),
+            onSave: (qty) async {
+              if (!mounted || c.fenced || c.uncertain || claim != c.claim) {
+                throw StateError(
+                  'This scan is locked. Recover synchronization.',
+                );
+              }
+              return c.record(
+                duplicate,
+                value,
+                qty,
+                replace: true,
+                reviewShort: (review) async =>
+                    mounted && claim == c.claim && !c.fenced
+                    ? showVerificationShortCount(
+                        context,
+                        productName: duplicate.name,
+                        expected: review.expected,
+                        total: review.total,
+                      )
+                    : false,
+              );
+            },
+          ),
+        );
+        if (!mounted || c.fenced || c.uncertain || claim != c.claim) return;
+        barcode.clear();
+        if (saved != null) notice('Count updated on this device.');
+        focusAfterBuild(scanFocus);
+        return;
+      }
       setState(() {
         selected = product;
         selectedBarcode = value;
@@ -346,55 +395,18 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
     }
   }
 
-  Future<void> deleteCount(BlindProduct product) async {
+  void editCount(BlindProduct product, Map<String, dynamic> row) {
     if (locked) return;
-    final claim = c.claim;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('Delete this saved count?'),
-        content: Text(
-          '${product.name}\n\nRemove ${c.quantity(product.code)} BOX from this scan? You can scan the product again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xffb3261e),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Delete count'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted || locked || claim != c.claim) return;
-    setState(() => saving = true);
-    try {
-      await c.removeCount(product.code);
-      if (!mounted) return;
-      if (selected?.code == product.code) clear();
-      notice('Product removed from saved counts. You can scan it again.');
-    } catch (_) {
-      if (mounted) {
-        notice(
-          'Could not delete this count. The saved quantity is unchanged.',
-          failed: true,
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => saving = false);
-        if (selected == null) focusAfterBuild(scanFocus);
-      }
-    }
+    barcodeDebounce?.cancel();
+    setState(() {
+      selected = product;
+      selectedBarcode = row['barcode'] as String;
+      selectedClaim = c.claim;
+      barcode.text = selectedBarcode;
+      quantity.text = '${row['qty']}';
+      replacing = true;
+    });
+    focusAfterBuild(qtyFocus);
   }
 
   Future<void> finish({bool leave = false}) async {
@@ -696,14 +708,17 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 TextButton(
                   onPressed: c.busy
                       ? null
-                      : () => setState(() => nameConfirmed = false),
+                      : () => setState(() {
+                          if (!isScannerEmployeeId(name.text)) name.clear();
+                          nameConfirmed = false;
+                        }),
                   style: TextButton.styleFrom(
                     foregroundColor: accent,
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(0, 32),
                   ),
                   child: const Text(
-                    'Change name',
+                    'Change ID',
                     style: TextStyle(fontFamily: 'Roboto', fontSize: 13),
                   ),
                 ),
@@ -1072,8 +1087,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   );
 
   Future<void> confirmName() async {
-    final value = name.text.trim();
-    if (value.length < 2 || value.length > 80 || confirmingName) return;
+    final value = name.text;
+    if (!isScannerEmployeeId(value) || confirmingName) return;
     setState(() => confirmingName = true);
     try {
       final names = [
@@ -1082,7 +1097,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       ].take(12).toList();
       final prefs = await SharedPreferences.getInstance();
       if (!await prefs.setStringList(namesKey, names)) {
-        throw StateError('Could not save verifier name.');
+        throw StateError('Could not save Employee ID.');
       }
       if (mounted) {
         setState(() {
@@ -1093,7 +1108,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       }
     } catch (_) {
       if (mounted) {
-        notice('Could not save your name. Please retry.', failed: true);
+        notice('Could not save your Employee ID. Please retry.', failed: true);
       }
     } finally {
       if (mounted) setState(() => confirmingName = false);
@@ -1172,13 +1187,16 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                   OutlinedButton.icon(
                     onPressed: c.busy
                         ? null
-                        : () => setState(() => nameConfirmed = false),
+                        : () => setState(() {
+                            if (!isScannerEmployeeId(name.text)) name.clear();
+                            nameConfirmed = false;
+                          }),
                     icon: const Icon(
                       Icons.edit_outlined,
                       color: accent,
                       size: 20,
                     ),
-                    label: const Text('Change name'),
+                    label: const Text('Change ID'),
                   ),
                 ],
               );
@@ -1598,7 +1616,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                               ),
                               SizedBox(height: 8),
                               Text(
-                                'Choose your name or enter it below to continue.',
+                                'Choose your Employee ID or enter it below to continue.',
                                 style: TextStyle(
                                   fontFamily: 'Roboto',
                                   color: Colors.white,
@@ -1619,9 +1637,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (savedNames.isNotEmpty) ...[
+                    if (savedNames.any(isScannerEmployeeId)) ...[
                       const Text(
-                        'Choose your name',
+                        'Choose your Employee ID',
                         style: TextStyle(
                           fontFamily: 'Roboto',
                           color: ink,
@@ -1634,7 +1652,9 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          for (final person in savedNames)
+                          for (final person in savedNames.where(
+                            isScannerEmployeeId,
+                          ))
                             ChoiceChip(
                               selected:
                                   name.text.trim().toLowerCase() ==
@@ -1664,12 +1684,21 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       const SizedBox(height: 24),
                     ],
                     TextField(
+                      key: const ValueKey('scanner-employee-id'),
                       controller: name,
                       enabled: !confirmingName,
-                      textCapitalization: TextCapitalization.words,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: false,
+                        decimal: false,
+                      ),
+                      textInputAction: TextInputAction.done,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: const [
+                        EmployeeIdInputFormatter(maxLength: 80),
+                      ],
                       onChanged: (_) => setState(() {}),
                       onSubmitted: (_) => confirmName(),
-                      maxLength: 80,
                       style: const TextStyle(
                         fontFamily: 'Roboto',
                         color: Colors.black,
@@ -1677,8 +1706,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         fontWeight: FontWeight.w600,
                       ),
                       decoration: field(
-                        'Enter your own name',
-                        label: 'Verifier name',
+                        'Employee ID',
+                        label: 'Employee ID',
                         prefix: const Icon(
                           Icons.person_outline_rounded,
                           color: accent,
@@ -1687,7 +1716,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                     ),
                     const SizedBox(height: 22),
                     FilledButton.icon(
-                      onPressed: confirmingName || name.text.trim().length < 2
+                      onPressed:
+                          confirmingName || !isScannerEmployeeId(name.text)
                           ? null
                           : confirmName,
                       style: FilledButton.styleFrom(
@@ -1706,9 +1736,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                         elevation: 0,
                       ),
                       icon: const Icon(Icons.arrow_forward_rounded),
-                      label: Text(
-                        confirmingName ? 'Saving name...' : 'Continue',
-                      ),
+                      label: Text(confirmingName ? 'Saving ID...' : 'Continue'),
                     ),
                   ],
                 ),
@@ -1884,7 +1912,11 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         ? 'In progress'
         : 'Ready';
     return OutlinedButton(
-      onPressed: nameConfirmed && available && !locked
+      onPressed:
+          nameConfirmed &&
+              isScannerEmployeeId(confirmedName) &&
+              available &&
+              !locked
           ? () => run(
               () => c.acquire(
                 branch,
@@ -2611,16 +2643,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       return Material(
                         color: active ? const Color(0xfff0f7fa) : Colors.white,
                         child: InkWell(
-                          onTap: locked
-                              ? null
-                              : () => setState(() {
-                                  selected = product;
-                                  selectedBarcode = row['barcode'] as String;
-                                  selectedClaim = c.claim;
-                                  quantity.text = '${row['qty']}';
-                                  replacing = true;
-                                  focusAfterBuild(qtyFocus);
-                                }),
+                          onTap: locked ? null : () => editCount(product, row),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
@@ -2671,15 +2694,13 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                     const SizedBox(height: 4),
                                     TextButton.icon(
                                       key: ValueKey(
-                                        'delete-scan:${product.code}',
+                                        'edit-scan:${product.code}',
                                       ),
                                       onPressed: locked
                                           ? null
-                                          : () => deleteCount(product),
+                                          : () => editCount(product, row),
                                       style: TextButton.styleFrom(
-                                        foregroundColor: const Color(
-                                          0xffb3261e,
-                                        ),
+                                        foregroundColor: accent,
                                         textStyle: const TextStyle(
                                           fontFamily: 'Roboto',
                                           fontSize: 13,
@@ -2687,10 +2708,10 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                                         ),
                                       ),
                                       icon: const Icon(
-                                        Icons.delete_outline,
+                                        Icons.edit_outlined,
                                         size: 19,
                                       ),
-                                      label: const Text('Delete'),
+                                      label: const Text('Edit'),
                                     ),
                                   ],
                                 ),
@@ -2713,7 +2734,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 const SizedBox(width: 7),
                 const Expanded(
                   child: Text(
-                    'Select a product to edit its Qty, or press Delete to remove it.',
+                    'Press Edit to change the saved quantity.',
                     style: TextStyle(
                       fontFamily: 'Roboto',
                       color: muted,

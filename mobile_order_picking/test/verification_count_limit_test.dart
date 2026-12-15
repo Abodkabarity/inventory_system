@@ -14,7 +14,7 @@ void main() {
       final g = Gateway()..countLimit = 3;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       final first = c.record(c.products.first, '0001', 2);
       await expectLater(
         c.record(c.products.first, '0001', 2),
@@ -37,7 +37,7 @@ void main() {
       final g = Gateway()..countLimit = 3;
       var c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       g.offline = true;
       final calls = g.calls.length;
       final p = c.products.first;
@@ -83,7 +83,7 @@ void main() {
         ..countLimit = 3;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       c.workspace!['counts'] = [
         {'item_code': 'P1', 'qty': 2, 'barcode': '0001'},
       ];
@@ -113,7 +113,7 @@ void main() {
       final g = Gateway()..countLimit = 3;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.products.first, '0001', 3);
       g.lostReply = true;
       await expectLater(c.synchronize(), throwsA(anything));
@@ -141,7 +141,7 @@ void main() {
       final g = Gateway()..countLimit = 3;
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'Verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       await setup.record(setup.products.first, '0001', 2);
       setup.dispose();
       final c = VerificationController(g, '2026-12-10');
@@ -167,8 +167,10 @@ void main() {
       await t.pumpAndSettle();
       detect(['0001']);
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), '2');
-      await t.tap(find.text('Save count'));
+      expect(find.text('Already scanned'), findsOneWidget);
+      expect(find.text('Previously scanned: 2 BOX'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '4');
+      await t.tap(find.text('Update'));
       await t.pumpAndSettle();
       expect(find.text(VerificationCountError.invalidQuantity), findsOneWidget);
       expect(c.quantity('P1'), 2);
@@ -178,9 +180,9 @@ void main() {
       expect(alert.backgroundColor, Colors.white);
       await t.tap(find.text('OK'));
       await t.pumpAndSettle();
-      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '2');
-      await t.enterText(find.byType(TextField), '1');
-      await t.tap(find.text('Save count'));
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '4');
+      await t.enterText(find.byType(TextField), '3');
+      await t.tap(find.text('Update'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
       expect(find.byType(AlertDialog), findsNothing);

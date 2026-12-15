@@ -195,58 +195,60 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
         : filtered.isEmpty
         ? _empty(wide, query)
         : _products(filtered, wide);
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: EdgeInsets.all(size.width < 600 ? 10 : 24),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
-      child: SizedBox(
-        key: const ValueKey('branch-workspace-content'),
-        width: 1120,
-        height: height,
-        child: wide && size.height >= 700
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  header,
-                  controls,
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-                      child: Container(
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          border: Border.all(color: const Color(0xffe5e7ef)),
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                        child: content,
-                      ),
-                    ),
-                  ),
-                  _footer(),
-                ],
-              )
-            : SingleChildScrollView(
-                child: Column(
+    return SelectionArea(
+      child: Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: EdgeInsets.all(size.width < 600 ? 10 : 24),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+        child: SizedBox(
+          key: const ValueKey('branch-workspace-content'),
+          width: 1120,
+          height: height,
+          child: wide && size.height >= 700
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     header,
                     controls,
-                    if (filtered.isEmpty || loading)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-                        child: content,
-                      )
-                    else
-                      SizedBox(
-                        height: (size.height * .48).clamp(250, 480),
-                        child: content,
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+                        child: Container(
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            border: Border.all(color: const Color(0xffe5e7ef)),
+                            borderRadius: BorderRadius.circular(17),
+                          ),
+                          child: content,
+                        ),
                       ),
+                    ),
                     _footer(),
                   ],
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      header,
+                      controls,
+                      if (filtered.isEmpty || loading)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                          child: content,
+                        )
+                      else
+                        SizedBox(
+                          height: (size.height * .48).clamp(250, 480),
+                          child: content,
+                        ),
+                      _footer(),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }
@@ -327,14 +329,16 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
               ),
             ],
             const SizedBox(width: 12),
-            IconButton(
-              tooltip: 'Close branch',
-              onPressed: () => Navigator.pop(context),
-              style: IconButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: Colors.white.withValues(alpha: .09),
+            SelectionContainer.disabled(
+              child: IconButton(
+                tooltip: 'Close branch',
+                onPressed: () => Navigator.pop(context),
+                style: IconButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: .09),
+                ),
+                icon: const Icon(Icons.close_rounded, size: 21),
               ),
-              icon: const Icon(Icons.close_rounded, size: 21),
             ),
           ],
         ),
@@ -360,32 +364,34 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
                   if (s.completed ||
                       s.verification['phase'] == 'working' ||
                       s.verification['phase'] == 'stale')
-                    OutlinedButton.icon(
-                      onPressed: () => reviewVerification(s),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: s.verificationNeedsReview
-                            ? const Color(0xffb3261e)
-                            : Colors.white,
-                        foregroundColor: s.verificationNeedsReview
-                            ? Colors.white
-                            : const Color(0xff183952),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 17,
+                    SelectionContainer.disabled(
+                      child: OutlinedButton.icon(
+                        onPressed: () => reviewVerification(s),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: s.verificationNeedsReview
+                              ? const Color(0xffb3261e)
+                              : Colors.white,
+                          foregroundColor: s.verificationNeedsReview
+                              ? Colors.white
+                              : const Color(0xff183952),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 17,
+                          ),
                         ),
-                      ),
-                      icon: Icon(
-                        s.verificationExportAllowed
-                            ? Icons.verified_outlined
-                            : Icons.fact_check_outlined,
-                        size: 18,
-                      ),
-                      label: Text(
-                        s.verificationNeedsReview
-                            ? s.missing > 0 || s.unreadable > 0
-                                  ? '${s.category}: Review preparation issues'
-                                  : '${s.category}: Review scan differences'
-                            : '${s.category}: ${s.verificationLabel}',
+                        icon: Icon(
+                          s.verificationExportAllowed
+                              ? Icons.verified_outlined
+                              : Icons.fact_check_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          s.verificationNeedsReview
+                              ? s.missing > 0 || s.unreadable > 0
+                                    ? '${s.category}: Review preparation issues'
+                                    : '${s.category}: Review scan differences'
+                              : '${s.category}: ${s.verificationLabel}',
+                        ),
                       ),
                     ),
               ],
@@ -433,13 +439,15 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
               children: [
                 for (final name in ['All', 'Medicine', 'General'])
                   Expanded(
-                    child: _BranchTab(
-                      name: name,
-                      count: items
-                          .where((i) => name == 'All' || i.category == name)
-                          .length,
-                      selected: category == name,
-                      onTap: () => setState(() => category = name),
+                    child: SelectionContainer.disabled(
+                      child: _BranchTab(
+                        name: name,
+                        count: items
+                            .where((i) => name == 'All' || i.category == name)
+                            .length,
+                        selected: category == name,
+                        onTap: () => setState(() => category = name),
+                      ),
                     ),
                   ),
               ],
@@ -448,93 +456,101 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
           const SizedBox(height: 13),
           LayoutBuilder(
             builder: (context, box) {
-              final input = TextField(
-                controller: search,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Find a product, code or preparer',
-                  hintStyle: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xff8a94a8),
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            search.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.close, size: 17),
-                        ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 15,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xffdce1eb)),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: pickingPalette.accent,
-                      width: 1.5,
+              final input = SelectionContainer.disabled(
+                child: TextField(
+                  controller: search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Find a product, code or preparer',
+                    hintStyle: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xff8a94a8),
+                    ),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: search.text.isEmpty
+                        ? null
+                        : SelectionContainer.disabled(
+                            child: IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                search.clear();
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.close, size: 17),
+                            ),
+                          ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 15,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xffdce1eb)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: pickingPalette.accent,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
               );
               final selector = SizedBox(
                 width: wide ? 177 : 160,
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('scope-$scope'),
-                  initialValue: scope,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 14,
+                child: SelectionContainer.disabled(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('scope-$scope'),
+                    initialValue: scope,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 14,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xffdce1eb)),
+                      ),
                     ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xffdce1eb)),
-                    ),
-                  ),
-                  items: ['Uploaded', 'Needs review', 'All items']
-                      .map(
-                        (name) => DropdownMenuItem(
-                          value: name,
-                          child: Text(
-                            name,
-                            style: const TextStyle(fontSize: 12),
+                    items: ['Uploaded', 'Needs review', 'All items']
+                        .map(
+                          (name) => DropdownMenuItem(
+                            value: name,
+                            child: Text(
+                              name,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => scope = v);
-                  },
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => scope = v);
+                    },
+                  ),
                 ),
               );
               final actions = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: 'Refresh products',
-                    onPressed: load,
-                    style: IconButton.styleFrom(
-                      foregroundColor: Colors.black,
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xffdce1eb)),
+                  SelectionContainer.disabled(
+                    child: IconButton(
+                      tooltip: 'Refresh products',
+                      onPressed: load,
+                      style: IconButton.styleFrom(
+                        foregroundColor: Colors.black,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0xffdce1eb)),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 21),
                     ),
-                    icon: const Icon(Icons.refresh_rounded, size: 21),
                   ),
                   if (branch != null) ...[
                     const SizedBox(width: 8),
@@ -711,37 +727,41 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
           ),
         ),
         const SizedBox(height: 15),
-        FilledButton.icon(
-          onPressed: failed
-              ? load
-              : noUpload
-              ? _showAll
-              : () {
-                  setState(() {
-                    search.clear();
-                    category = 'All';
-                    scope = scope == 'Needs review' ? 'Uploaded' : 'All items';
-                  });
-                },
-          style: FilledButton.styleFrom(
-            foregroundColor: Colors.white,
-            backgroundColor: pickingPalette.accent,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          icon: Icon(
-            failed ? Icons.refresh_rounded : Icons.view_list_rounded,
-            size: 18,
-          ),
-          label: Text(
-            failed
-                ? 'Try again'
+        SelectionContainer.disabled(
+          child: FilledButton.icon(
+            onPressed: failed
+                ? load
                 : noUpload
-                ? 'Show all order items'
-                : 'Reset view',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                ? _showAll
+                : () {
+                    setState(() {
+                      search.clear();
+                      category = 'All';
+                      scope = scope == 'Needs review'
+                          ? 'Uploaded'
+                          : 'All items';
+                    });
+                  },
+            style: FilledButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: pickingPalette.accent,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: Icon(
+              failed ? Icons.refresh_rounded : Icons.view_list_rounded,
+              size: 18,
+            ),
+            label: Text(
+              failed
+                  ? 'Try again'
+                  : noUpload
+                  ? 'Show all order items'
+                  : 'Reset view',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+            ),
           ),
         ),
       ],
@@ -937,18 +957,20 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (i.uploaded && i.lineId != null)
-        IconButton(
-          tooltip: 'Correction history',
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => PickingCorrectionHistoryDialog(
-              item: i,
-              branch: widget.branchName,
-              repository: widget.controller.repository,
+        SelectionContainer.disabled(
+          child: IconButton(
+            tooltip: 'Correction history',
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => PickingCorrectionHistoryDialog(
+                item: i,
+                branch: widget.branchName,
+                repository: widget.controller.repository,
+              ),
             ),
+            style: IconButton.styleFrom(foregroundColor: Colors.black),
+            icon: const Icon(Icons.history_rounded, size: 19),
           ),
-          style: IconButton.styleFrom(foregroundColor: Colors.black),
-          icon: const Icon(Icons.history_rounded, size: 19),
         ),
       Tooltip(
         message: i.sourceChanged
@@ -958,17 +980,19 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
             : !i.uploaded
             ? 'Upload this product from the picking app first.'
             : 'Review prepared Qty',
-        child: OutlinedButton.icon(
-          key: ValueKey('review-${i.code}'),
-          onPressed: i.uploaded && i.lineId != null ? () => edit(i) : null,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.black,
-            backgroundColor: Colors.white,
-          ),
-          icon: const Icon(Icons.edit_outlined, size: 16),
-          label: Text(
-            i.editable ? 'Edit Qty' : 'Review Qty',
-            style: const TextStyle(fontSize: 11),
+        child: SelectionContainer.disabled(
+          child: OutlinedButton.icon(
+            key: ValueKey('review-${i.code}'),
+            onPressed: i.uploaded && i.lineId != null ? () => edit(i) : null,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.black,
+              backgroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            label: Text(
+              i.editable ? 'Edit Qty' : 'Review Qty',
+              style: const TextStyle(fontSize: 11),
+            ),
           ),
         ),
       ),
@@ -1092,12 +1116,15 @@ class _BranchTab extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              name,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                color: Colors.black,
+            Flexible(
+              child: Text(
+                name,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  color: Colors.black,
+                ),
               ),
             ),
             const SizedBox(width: 7),
@@ -1267,325 +1294,361 @@ class _CorrectQtyDialogState extends State<_CorrectQtyDialog> {
     ];
     return PopScope(
       canPop: !busy,
-      child: Dialog(
-        backgroundColor: Colors.white,
-        insetPadding: const EdgeInsets.all(16),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580, maxHeight: 760),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DashboardWaveHeader(
-                palette: pickingPalette,
-                modal: true,
-                child: Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              receipt == null
-                                  ? 'REVIEW UPLOADED QTY'
-                                  : 'QTY SAVED',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 10,
-                                letterSpacing: 1.4,
+      child: SelectionArea(
+        child: Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.all(16),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(23),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580, maxHeight: 760),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DashboardWaveHeader(
+                  palette: pickingPalette,
+                  modal: true,
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                receipt == null
+                                    ? 'REVIEW UPLOADED QTY'
+                                    : 'QTY SAVED',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                  letterSpacing: 1.4,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              item.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 21,
-                                fontWeight: FontWeight.w800,
+                              const SizedBox(height: 8),
+                              Text(
+                                item.name,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              item.code,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: busy
-                            ? null
-                            : () => Navigator.pop(context, changed),
-                        style: IconButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          disabledForegroundColor: Colors.white54,
-                        ),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(23),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: pickingPalette.surface,
-                          border: Border.all(color: pickingPalette.border),
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Required Qty',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            Text(
-                              '${item.expected}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 26,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Text(
-                              'Previous: ${item.qty}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      if (receipt == null) ...[
-                        TextField(
-                          key: const ValueKey('store-correct-qty'),
-                          controller: qty,
-                          autofocus: true,
-                          enabled: !saver.locked,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.]'),
-                            ),
-                          ],
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Prepared Qty (total)',
-                            hintText: 'Enter actual prepared Qty',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (amount != null && amount > 0)
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Barcode unreadable'),
-                            subtitle: const Text(
-                              'Keep the prepared quantity and send this product for Store review.',
-                            ),
-                            value: outcome == 'barcode_unreadable',
-                            onChanged: saver.locked
-                                ? null
-                                : (v) => setState(
-                                    () => outcome = v == true
-                                        ? 'barcode_unreadable'
-                                        : 'prepared',
-                                  ),
-                          ),
-                        if (amount == 0)
-                          DropdownButtonFormField<String>(
-                            initialValue: outcome == 'prepared'
-                                ? 'not_found'
-                                : outcome,
-                            decoration: const InputDecoration(
-                              labelText: 'Why Qty is zero',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'not_found',
-                                child: Text('Not found'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'barcode_unreadable',
-                                child: Text('Barcode unreadable'),
+                              const SizedBox(height: 7),
+                              Text(
+                                item.code,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
-                            onChanged: saver.locked
-                                ? null
-                                : (v) {
-                                    if (v != null) setState(() => outcome = v);
-                                  },
-                          ),
-                        if (amount != null && amount > item.qty)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 12),
-                            child: Text(
-                              'Additional Qty is reserved from the earliest-expiry batches. After saving, take only the additional units shown below.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: note,
-                          enabled: !saver.locked,
-                          maxLength: 500,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: 'Note (optional)',
-                            border: OutlineInputBorder(),
                           ),
                         ),
-                      ] else ...[
-                        PickingBadge(
-                          'Saved · Prepared Qty ${receipt!['qty']}',
-                          const Color(0xff218354),
+                        SelectionContainer.disabled(
+                          child: IconButton(
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.pop(context, changed),
+                            style: IconButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              disabledForegroundColor: Colors.white54,
+                            ),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(23),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: pickingPalette.surface,
+                            border: Border.all(color: pickingPalette.border),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Required Qty',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              Text(
+                                '${item.expected}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 26,
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Text(
+                                'Previous: ${item.qty}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 18),
-                        if (saver.superseded)
-                          const Text(
-                            'This save succeeded. A newer update exists. Close to see the latest Qty and batches.',
-                          ),
-                        if (!saver.superseded && additions.isNotEmpty) ...[
-                          const Text(
-                            'Additional units to take',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 17,
+                        if (receipt == null) ...[
+                          SelectionContainer.disabled(
+                            child: TextField(
+                              key: const ValueKey('store-correct-qty'),
+                              controller: qty,
+                              autofocus: true,
+                              enabled: !saver.locked,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.]'),
+                                ),
+                              ],
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Prepared Qty (total)',
+                                hintText: 'Enter actual prepared Qty',
+                                border: OutlineInputBorder(),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 9),
-                          for (final b in additions) _batch(b),
                           const SizedBox(height: 12),
-                        ],
-                        if (!saver.superseded && batches.isNotEmpty) ...[
-                          const Text(
-                            'Total prepared batches',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                          if (amount != null && amount > 0)
+                            SelectionContainer.disabled(
+                              child: CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Barcode unreadable'),
+                                subtitle: const Text(
+                                  'Keep the prepared quantity and send this product for Store review.',
+                                ),
+                                value: outcome == 'barcode_unreadable',
+                                onChanged: saver.locked
+                                    ? null
+                                    : (v) => setState(
+                                        () => outcome = v == true
+                                            ? 'barcode_unreadable'
+                                            : 'prepared',
+                                      ),
+                              ),
+                            ),
+                          if (amount == 0)
+                            SelectionContainer.disabled(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: outcome == 'prepared'
+                                    ? 'not_found'
+                                    : outcome,
+                                decoration: const InputDecoration(
+                                  labelText: 'Why Qty is zero',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'not_found',
+                                    child: Text('Not found'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'barcode_unreadable',
+                                    child: Text('Barcode unreadable'),
+                                  ),
+                                ],
+                                onChanged: saver.locked
+                                    ? null
+                                    : (v) {
+                                        if (v != null) {
+                                          setState(() => outcome = v);
+                                        }
+                                      },
+                              ),
+                            ),
+                          if (amount != null && amount > item.qty)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 12),
+                              child: Text(
+                                'Additional Qty is reserved from the earliest-expiry batches. After saving, take only the additional units shown below.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          SelectionContainer.disabled(
+                            child: TextField(
+                              controller: note,
+                              enabled: !saver.locked,
+                              maxLength: 500,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Note (optional)',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
                           ),
-                          const SizedBox(height: 8),
-                          for (final b in batches) _batch(b),
+                        ] else ...[
+                          PickingBadge(
+                            'Saved · Prepared Qty ${receipt!['qty']}',
+                            const Color(0xff218354),
+                          ),
+                          const SizedBox(height: 18),
+                          if (saver.superseded)
+                            const Text(
+                              'This save succeeded. A newer update exists. Close to see the latest Qty and batches.',
+                            ),
+                          if (!saver.superseded && additions.isNotEmpty) ...[
+                            const Text(
+                              'Additional units to take',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                              ),
+                            ),
+                            const SizedBox(height: 9),
+                            for (final b in additions) _batch(b),
+                            const SizedBox(height: 12),
+                          ],
+                          if (!saver.superseded && batches.isNotEmpty) ...[
+                            const Text(
+                              'Total prepared batches',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final b in batches) _batch(b),
+                          ],
+                          if (!saver.superseded && batches.isEmpty)
+                            const Text(
+                              'No stock remains reserved for this item.',
+                            ),
                         ],
-                        if (!saver.superseded && batches.isEmpty)
-                          const Text(
-                            'No stock remains reserved for this item.',
+                        if (saver.uncertain)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                SelectionContainer.disabled(
+                                  child: OutlinedButton.icon(
+                                    onPressed: busy ? null : saver.check,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.black,
+                                    ),
+                                    icon: const Icon(Icons.sync),
+                                    label: const Text('Check saved status'),
+                                  ),
+                                ),
+                                SelectionContainer.disabled(
+                                  child: OutlinedButton.icon(
+                                    onPressed: busy ? null : saver.retry,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.black,
+                                    ),
+                                    icon: const Icon(Icons.replay),
+                                    label: const Text('Retry same save'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (error.isNotEmpty || saver.error.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              saver.error.isNotEmpty ? saver.error : error,
+                              style: const TextStyle(
+                                color: Color(0xffb3261e),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                       ],
-                      if (saver.uncertain)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: busy ? null : saver.check,
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.black,
-                                ),
-                                icon: const Icon(Icons.sync),
-                                label: const Text('Check saved status'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: busy ? null : saver.retry,
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.black,
-                                ),
-                                icon: const Icon(Icons.replay),
-                                label: const Text('Retry same save'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (error.isNotEmpty || saver.error.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                            saver.error.isNotEmpty ? saver.error : error,
-                            style: const TextStyle(
-                              color: Color(0xffb3261e),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(23, 8, 23, 20),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (receipt == null && !saver.conflict)
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => Navigator.pop(context, changed),
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.black,
-                        ),
-                        child: const Text('Cancel'),
-                      ),
-                    const SizedBox(width: 12),
-                    FilledButton.icon(
-                      key: const ValueKey('store-save-qty'),
-                      onPressed: busy || saver.uncertain
-                          ? null
-                          : receipt == null && !saver.conflict
-                          ? save
-                          : () => Navigator.pop(context, true),
-                      style: FilledButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: pickingPalette.accent,
-                      ),
-                      icon: busy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(23, 8, 23, 20),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final actions = <Widget>[
+                        if (receipt == null && !saver.conflict)
+                          SelectionContainer.disabled(
+                            child: TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => Navigator.pop(context, changed),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.black,
                               ),
-                            )
-                          : Icon(
-                              receipt == null
-                                  ? Icons.save_outlined
-                                  : Icons.check,
+                              child: const Text('Cancel'),
                             ),
-                      label: Text(
-                        saver.conflict
-                            ? 'Close & refresh'
-                            : receipt == null
-                            ? 'Reserve & save Qty'
-                            : 'Done',
-                      ),
-                    ),
-                  ],
+                          ),
+                        const SizedBox(width: 12),
+                        SelectionContainer.disabled(
+                          child: FilledButton.icon(
+                            key: const ValueKey('store-save-qty'),
+                            onPressed: busy || saver.uncertain
+                                ? null
+                                : receipt == null && !saver.conflict
+                                ? save
+                                : () => Navigator.pop(context, true),
+                            style: FilledButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              backgroundColor: pickingPalette.accent,
+                            ),
+                            icon: busy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    receipt == null
+                                        ? Icons.save_outlined
+                                        : Icons.check,
+                                  ),
+                            label: Text(
+                              saver.conflict
+                                  ? 'Close & refresh'
+                                  : receipt == null
+                                  ? 'Reserve & save Qty'
+                                  : 'Done',
+                            ),
+                          ),
+                        ),
+                      ];
+                      return constraints.maxWidth < 450
+                          ? Wrap(
+                              alignment: WrapAlignment.end,
+                              runSpacing: 8,
+                              children: actions,
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: actions,
+                            );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

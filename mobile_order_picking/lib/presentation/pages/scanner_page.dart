@@ -25,7 +25,6 @@ class _ScannerPageState extends State<ScannerPage> {
   final controller = MobileScannerController();
   final _messages = GlobalKey<ScaffoldMessengerState>();
   final _itemPanel = GlobalKey();
-  Timer? _mismatchCooldown;
   String? _lastMismatch;
   bool returned = false;
   bool confirmingIssue = false;
@@ -132,14 +131,14 @@ class _ScannerPageState extends State<ScannerPage> {
   }
 
   void _return(ScannerResult result) {
-    if (returned || confirmingIssue) return;
+    if (!mounted || returned || confirmingIssue) return;
     returned = true;
     _messages.currentState?.removeCurrentSnackBar();
     Navigator.pop(context, result);
   }
 
   void _onCodes(List<String> codes) {
-    if (returned || confirmingIssue) return;
+    if (!mounted || returned || confirmingIssue) return;
     for (final code in codes) {
       if (scanMatches(
         scanned: code,
@@ -159,34 +158,53 @@ class _ScannerPageState extends State<ScannerPage> {
       _lastMismatch = null;
       return;
     }
-    if (_lastMismatch == detected.first || _mismatchCooldown != null) return;
-    final messenger = _messages.currentState;
-    if (messenger == null) return;
+    if (_lastMismatch == detected.first) return;
     _lastMismatch = detected.first;
-    _mismatchCooldown = Timer(
-      pickingMessageDuration,
-      () => _mismatchCooldown = null,
-    );
-    final panelHeight = _itemPanel.currentContext?.size?.height ?? 260;
-    final media = MediaQuery.of(context);
-    final maxBottom =
-        (media.size.height - media.padding.vertical - kToolbarHeight - 160)
-            .clamp(16.0, double.infinity);
-    showPickingSnackBar(
-      messenger,
-      'Barcode read, but it does not match this product.',
-      margin: EdgeInsets.fromLTRB(
-        18,
-        0,
-        18,
-        (panelHeight + 40).clamp(16.0, maxBottom),
-      ),
-    );
+    unawaited(_showBarcodeMismatch());
+  }
+
+  Future<void> _showBarcodeMismatch() async {
+    if (!mounted || returned || confirmingIssue) return;
+    _messages.currentState?.removeCurrentSnackBar();
+    setState(() => confirmingIssue = true);
+    var acknowledged = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          title: const Text('Check barcode'),
+          content: const SingleChildScrollView(
+            child: Text('Barcode read, but it does not match this product.'),
+          ),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.deepBlue,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (acknowledged) return;
+                acknowledged = true;
+                Navigator.pop(ctx);
+              },
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => confirmingIssue = false);
+    }
   }
 
   @override
   void dispose() {
-    _mismatchCooldown?.cancel();
     unawaited(controller.dispose().catchError((Object _) {}));
     super.dispose();
   }

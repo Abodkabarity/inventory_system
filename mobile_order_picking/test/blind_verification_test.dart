@@ -118,7 +118,7 @@ void main() {
       final g = Gateway();
       var c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       final initial = g.calls.length;
       g.offline = true;
       for (var i = 1; i <= 5; i++) {
@@ -165,7 +165,7 @@ void main() {
     final g = Gateway();
     final c = VerificationController(g, '2026-12-10');
     await c.start();
-    await c.acquire('SAMA', 'General', 'Verifier');
+    await c.acquire('SAMA', 'General', '1025');
     g.conflict = true;
     await c.heartbeat();
     expect(c.fenced, true);
@@ -181,7 +181,7 @@ void main() {
       final g = Gateway()..countLimit = 2;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       c.dispose();
       final screenController = VerificationController(g, '2026-12-10');
       late ValueChanged<List<String>> detect;
@@ -298,7 +298,7 @@ void main() {
           home: VerificationPage(
             controller: c,
             onHome: () {},
-            verifierNames: const ['Other verifier'],
+            verifierNames: const ['1452'],
           ),
         ),
       );
@@ -311,30 +311,30 @@ void main() {
             .onPressed,
         isNull,
       );
-      await t.tap(find.text('Other verifier'));
+      await t.tap(find.text('1452'));
       await t.pumpAndSettle();
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Other verifier',
+        '1452',
       );
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.tap(find.text('New person'));
+      await t.tap(find.text('New ID'));
       await t.pumpAndSettle();
       expect(find.text('SAMA'), findsNothing);
-      await t.enterText(find.byType(TextField), 'Independent scanner');
+      await t.enterText(find.byType(TextField), '1200');
       await t.pumpAndSettle();
       expect(find.text('SAMA'), findsNothing);
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
       await t.tap(find.text('General'));
       await t.pumpAndSettle();
-      expect(c.workspace!['verifier'], 'Independent scanner');
+      expect(c.workspace!['verifier'], '1200');
       expect(
         g.calls.singleWhere((p) => p['p_action'] == 'claim')['p_verifier'],
-        'Independent scanner',
+        '1200',
       );
       await t.pumpWidget(const SizedBox());
       await g.events.close();
@@ -350,7 +350,7 @@ void main() {
       final g = Gateway();
       var c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.products.first, '0001', 3);
       c.dispose();
       c = VerificationController(g, '2026-12-10');
@@ -381,7 +381,7 @@ void main() {
       final g = Gateway();
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'First verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       await setup.record(setup.products.first, '0001', 3);
       setup.dispose();
       g.offline = true;
@@ -396,7 +396,7 @@ void main() {
       expect(find.text('Scan product'), findsNothing);
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'First verifier',
+        '1025',
       );
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
@@ -404,7 +404,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Scan product'), findsOneWidget);
       expect(c.quantity('P1'), 3);
-      expect(c.workspace!['verifier'], 'First verifier');
+      expect(c.workspace!['verifier'], '1025');
       await t.pumpWidget(const SizedBox());
       await g.events.close();
     },
@@ -423,7 +423,7 @@ void main() {
         ];
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'First verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       await setup.record(setup.products.first, '0001', 3);
       setup.dispose();
       final c = VerificationController(g, '2026-12-10');
@@ -433,12 +433,12 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.tap(find.text('New person'));
-      await t.enterText(find.byType(TextField), 'Second verifier');
+      await t.tap(find.text('New ID'));
+      await t.enterText(find.byType(TextField), '1452');
       await t.pumpAndSettle();
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
@@ -446,18 +446,18 @@ void main() {
       await t.tap(find.text('Save and change verifier'));
       await t.pumpAndSettle();
       final released = g.calls.singleWhere((p) => p['p_action'] == 'leave');
-      expect(released['p_verifier'], 'First verifier');
+      expect(released['p_verifier'], '1025');
       expect((released['p_counts'] as List).single['qty'], 3);
       expect(c.hasWork, false);
       await t.tap(find.text('General'));
       await t.pumpAndSettle();
       await t.tap(find.text('Continue saved counts'));
       await t.pumpAndSettle();
-      expect(c.workspace!['verifier'], 'Second verifier');
+      expect(c.workspace!['verifier'], '1452');
       expect(c.quantity('P1'), 3);
       expect(
         g.calls.where((p) => p['p_action'] == 'claim').last['p_verifier'],
-        'Second verifier',
+        '1452',
       );
       await t.pumpWidget(const SizedBox());
       await g.events.close();
@@ -469,7 +469,7 @@ void main() {
       final g = Gateway();
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'First verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       await setup.record(setup.products.first, '0001', 3);
       setup.dispose();
       final c = VerificationController(g, '2026-12-10');
@@ -509,7 +509,7 @@ void main() {
       final g = Gateway()..lostLeaveReply = true;
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'First verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       await setup.record(setup.products.first, '0001', 3);
       setup.dispose();
       final c = VerificationController(g, '2026-12-10');
@@ -519,19 +519,19 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.tap(find.text('New person'));
-      await t.enterText(find.byType(TextField), 'Second verifier');
+      await t.tap(find.text('New ID'));
+      await t.enterText(find.byType(TextField), '1452');
       await t.pumpAndSettle();
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
       await t.tap(find.text('Save and change verifier'));
       await t.pumpAndSettle();
       expect(c.uncertain, true);
-      expect(c.workspace!['verifier'], 'First verifier');
+      expect(c.workspace!['verifier'], '1025');
       expect(c.quantity('P1'), 3);
       await expectLater(c.restartCounts(), throwsStateError);
       final original = jsonEncode(
@@ -575,7 +575,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), 'Remembered verifier');
+      await t.enterText(find.byType(TextField), '1200');
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       await expectLater(
@@ -596,17 +596,14 @@ void main() {
       expect(find.text('SAMA'), findsNothing);
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Remembered verifier',
+        '1200',
       );
-      expect(
-        find.widgetWithText(ChoiceChip, 'Remembered verifier'),
-        findsOneWidget,
-      );
-      await t.ensureVisible(find.text('New person'));
+      expect(find.widgetWithText(ChoiceChip, '1200'), findsOneWidget);
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('New person'));
+      await t.ensureVisible(find.text('New ID'));
       await t.pumpAndSettle();
-      await t.tap(find.text('New person'));
+      await t.tap(find.text('New ID'));
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
       expect(find.text('SAMA'), findsNothing);
@@ -620,10 +617,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
-      expect(
-        find.widgetWithText(ChoiceChip, 'Remembered verifier'),
-        findsNothing,
-      );
+      expect(find.widgetWithText(ChoiceChip, '1200'), findsNothing);
       await t.pumpWidget(const SizedBox());
       await g.events.close();
     },
@@ -634,7 +628,7 @@ void main() {
     final g = Gateway();
     final setup = VerificationController(g, '2026-12-10');
     await setup.start();
-    await setup.acquire('SAMA', 'General', 'First verifier');
+    await setup.acquire('SAMA', 'General', '1025');
     await setup.record(setup.products.first, '0001', 2);
     setup.dispose();
     g.offline = true;
@@ -645,10 +639,10 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('New person'));
+    await t.ensureVisible(find.text('New ID'));
     await t.pumpAndSettle();
-    await t.tap(find.text('New person'));
-    await t.enterText(find.byType(TextField), 'Second verifier');
+    await t.tap(find.text('New ID'));
+    await t.enterText(find.byType(TextField), '1452');
     await t.pumpAndSettle();
     await t.tap(find.text('Continue'));
     await t.pumpAndSettle();
@@ -658,7 +652,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(c.workspace!['verifier'], 'First verifier');
+    expect(c.workspace!['verifier'], '1025');
     expect(c.quantity('P1'), 2);
     expect(g.calls.where((p) => p['p_action'] == 'leave'), isEmpty);
     expect(find.text('Scan product'), findsNothing);

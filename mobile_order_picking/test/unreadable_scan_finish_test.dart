@@ -81,7 +81,7 @@ void main() {
       final c = VerificationController(g, '2026-12-10');
       addTearDown(c.dispose);
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.lookup('0001').single, '0001', 2);
       final oldClaim = c.claim;
       await expectLater(
@@ -119,7 +119,7 @@ void main() {
       addTearDown(g.events.close);
       final initial = VerificationController(g, '2026-12-10');
       await initial.start();
-      await initial.acquire('SAMA', 'General', 'Verifier');
+      await initial.acquire('SAMA', 'General', '1025');
       await initial.record(initial.lookup('0001').single, '0001', 2);
       initial.dispose();
       final c = VerificationController(g, '2026-12-10');

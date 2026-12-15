@@ -8,6 +8,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/date_utils_uae.dart';
+import '../../core/preparation_employee_id.dart';
 import '../../core/store_branch_identity_registry.dart';
 import '../../domain/entities.dart';
 import '../../domain/batch_pick.dart';
@@ -679,6 +680,7 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     Emitter<MobileOrderState> emit,
   ) {
     if (state.busyMessage.isNotEmpty) return;
+    if (event.name.isNotEmpty && !isPreparationEmployeeId(event.name)) return;
     emit(state.copyWith(pickerName: event.name, error: '', info: ''));
   }
 
@@ -693,7 +695,9 @@ class MobileOrderBloc extends Bloc<MobileOrderEvent, MobileOrderState> {
     }
     if (state.busyMessage.isNotEmpty) return;
     if (!state.canContinue) {
-      emit(state.copyWith(error: 'Choose branch and write picker name first.'));
+      emit(
+        state.copyWith(error: 'Choose a branch and enter your Employee ID.'),
+      );
       return;
     }
 

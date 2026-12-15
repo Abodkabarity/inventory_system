@@ -142,7 +142,8 @@ class MobileOrderState extends Equatable {
   }
 
   bool get canContinue {
-    return selectedBranch.trim().isNotEmpty && pickerName.trim().isNotEmpty;
+    return selectedBranch.trim().isNotEmpty &&
+        isPreparationEmployeeId(pickerName);
   }
 
   bool get allVisiblePicked {

@@ -28,7 +28,7 @@ class LiveRepository extends FakeRepository {
   }
 
   @override
-  Future<List<String>> loadPickerNames(DateTime date) async => ['Picker'];
+  Future<List<String>> loadPickerNames(DateTime date) async => ['1025'];
   @override
   Future<void> savePickerName(DateTime date, String name) async {}
   @override
@@ -52,7 +52,7 @@ class LiveRepository extends FakeRepository {
   CategoryLease lease() => CategoryLease(
     id: 'claim-${++acquisitions}',
     branch: 'TEST',
-    pickerName: 'Picker',
+    pickerName: '1025',
     date: item.movementDate,
     expiresAt: DateTime.now().add(const Duration(minutes: 2)),
     category: PickCategory.medicine,
@@ -80,7 +80,7 @@ class TestBloc extends MobileOrderBloc {
     emit(
       state.copyWith(
         status: MobileOrderStatus.branchSelection,
-        pickerName: 'Picker',
+        pickerName: '1025',
         date: item.movementDate,
       ),
     );

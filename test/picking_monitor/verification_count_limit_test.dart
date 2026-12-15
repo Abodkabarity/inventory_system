@@ -30,11 +30,11 @@ void main() {
       await t.enterText(scan, '0001');
       await t.pump(const Duration(milliseconds: 250));
       await t.pumpAndSettle();
-      final qty = find.widgetWithText(TextField, 'Counted Qty to add');
+      final qty = find.byKey(const ValueKey('verification-duplicate-qty'));
       final calls = g.calls.length;
-      await t.enterText(qty, '2');
+      await t.enterText(qty, '4');
       await t.pumpAndSettle();
-      await t.tap(find.text('Save'));
+      await t.tap(find.text('Update'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 2);
       expect(find.text(VerificationCountError.invalidQuantity), findsOneWidget);
@@ -42,8 +42,8 @@ void main() {
       expect(find.text('3'), findsNothing);
       await t.tap(find.text('OK'));
       await t.pumpAndSettle();
-      expect(t.widget<TextField>(qty).controller!.text, '2');
-      await t.enterText(qty, '1');
+      expect(t.widget<TextField>(qty).controller!.text, '4');
+      await t.enterText(qty, '3');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
@@ -51,9 +51,9 @@ void main() {
       await t.enterText(scan, '0001');
       await t.pump(const Duration(milliseconds: 250));
       await t.pumpAndSettle();
-      await t.enterText(qty, '1');
+      await t.enterText(qty, '4');
       await t.pumpAndSettle();
-      await t.tap(find.text('Save'));
+      await t.tap(find.text('Update'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
       expect(find.text(VerificationCountError.invalidQuantity), findsOneWidget);

@@ -32,12 +32,12 @@ void main() {
       );
       await t.pumpWidget(app());
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), 'My name');
+      await t.enterText(find.byType(TextField), '1200');
       keyboard = true;
       await t.pumpWidget(app());
       await t.pumpAndSettle();
       final field = t.widget<TextField>(find.byType(TextField));
-      expect(field.controller!.text, 'My name');
+      expect(field.controller!.text, '1200');
       expect(field.focusNode!.hasFocus, isTrue);
       expect(t.getRect(find.text('Continue')).bottom, lessThan(844 - 280));
       expect(t.takeException(), isNull);
@@ -56,7 +56,7 @@ void main() {
     final g = Gateway()..preparationComplete = false;
     var c = VerificationController(g, '2026-12-10');
     await c.start();
-    await c.acquire('SAMA', 'General', 'Verifier');
+    await c.acquire('SAMA', 'General', '1025');
     c.dispose();
     c = VerificationController(g, '2026-12-10');
     await t.pumpWidget(
@@ -98,7 +98,7 @@ void main() {
       final g = Gateway();
       var c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       c.dispose();
       c = VerificationController(g, '2026-12-10');
       var keyboard = true;

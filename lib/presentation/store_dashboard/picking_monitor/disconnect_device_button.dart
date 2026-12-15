@@ -18,29 +18,33 @@ class DisconnectDeviceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
-    child: OutlinedButton.icon(
-      onPressed: () => showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _DisconnectDialog(
-          branch: branch,
-          section: section,
-          controller: controller,
+    child: SelectionContainer.disabled(
+      child: OutlinedButton.icon(
+        onPressed: () => showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _DisconnectDialog(
+            branch: branch,
+            section: section,
+            controller: controller,
+          ),
         ),
-      ),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: const Color(0xffb3261e),
-        backgroundColor: const Color(0xfffff5f4),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        minimumSize: const Size(0, 44),
-        side: const BorderSide(color: Color(0xffe8b6b2)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      icon: const Icon(Icons.link_off_rounded, size: 18),
-      label: const Text(
-        'Disconnect device',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xffb3261e),
+          backgroundColor: const Color(0xfffff5f4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          minimumSize: const Size(0, 44),
+          side: const BorderSide(color: Color(0xffe8b6b2)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        icon: const Icon(Icons.link_off_rounded, size: 18),
+        label: const Text(
+          'Disconnect device',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
       ),
     ),
   );
@@ -96,66 +100,78 @@ class _DisconnectDialogState extends State<_DisconnectDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
-    child: AlertDialog(
-      backgroundColor: Colors.white,
-      title: const Text('Disconnect offline device'),
-      content: SizedBox(
-        width: 430,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${StoreBranchIdentityRegistry.displayName(widget.branch)} · ${widget.section.category}',
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Unsynced scans and Qty exist only on the old device. They cannot be transferred automatically. Its later uploads will be blocked. Existing batch reservations will be retained.',
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: checked,
-                onChanged: busy
-                    ? null
-                    : (v) => setState(() => checked = v == true),
-                title: const Text(
-                  'I checked the prepared pieces and arranged the handoff.',
+    child: SelectionArea(
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text('Disconnect offline device'),
+        content: SizedBox(
+          width: 430,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${StoreBranchIdentityRegistry.displayName(widget.branch)} · ${widget.section.category}',
                 ),
-              ),
-              TextField(
-                controller: note,
-                enabled: !busy,
-                maxLength: 500,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Handoff note',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                const Text(
+                  'Unsynced scans and Qty exist only on the old device. They cannot be transferred automatically. Its later uploads will be blocked. Existing batch reservations will be retained.',
                 ),
-              ),
-              if (error.isNotEmpty)
-                Text(error, style: const TextStyle(color: Colors.red)),
-            ],
+                SelectionContainer.disabled(
+                  child: CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: checked,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => checked = v == true),
+                    title: const Text(
+                      'I checked the prepared pieces and arranged the handoff.',
+                    ),
+                  ),
+                ),
+                SelectionContainer.disabled(
+                  child: TextField(
+                    controller: note,
+                    enabled: !busy,
+                    maxLength: 500,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Handoff note',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                if (error.isNotEmpty)
+                  Text(error, style: const TextStyle(color: Colors.red)),
+              ],
+            ),
           ),
         ),
+        actions: [
+          SelectionContainer.disabled(
+            child: TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              style: TextButton.styleFrom(foregroundColor: Colors.black),
+              child: const Text('Cancel'),
+            ),
+          ),
+          SelectionContainer.disabled(
+            child: FilledButton(
+              onPressed: busy || !checked || note.text.trim().length < 3
+                  ? null
+                  : submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffb3261e),
+                foregroundColor: Colors.white,
+              ),
+              child: Text(
+                busy ? 'Disconnecting…' : 'Disconnect & allow handoff',
+              ),
+            ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
-          style: TextButton.styleFrom(foregroundColor: Colors.black),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: busy || !checked || note.text.trim().length < 3
-              ? null
-              : submit,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xffb3261e),
-            foregroundColor: Colors.white,
-          ),
-          child: Text(busy ? 'Disconnecting…' : 'Disconnect & allow handoff'),
-        ),
-      ],
     ),
   );
 }

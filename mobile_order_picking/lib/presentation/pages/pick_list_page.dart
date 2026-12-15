@@ -15,6 +15,17 @@ import '../widgets/picking_outcome_style.dart';
 import '../widgets/picking_snack_bar.dart';
 import 'scanner_page.dart';
 
+enum _ProductFilter {
+  all('All', 'All', null),
+  unreadable('Barcode unreadable', 'Unreadable', PickOutcome.barcodeUnreadable),
+  notFound('Not found', 'Not found', PickOutcome.notFound);
+
+  const _ProductFilter(this.label, this.shortLabel, this.outcome);
+  final String label;
+  final String shortLabel;
+  final PickOutcome? outcome;
+}
+
 class PickListPage extends StatefulWidget {
   final Widget Function(MobileOrderItem item)? scannerBuilder;
   const PickListPage({super.key, this.scannerBuilder});
@@ -25,6 +36,7 @@ class PickListPage extends StatefulWidget {
 
 class _PickListPageState extends State<PickListPage> {
   final query = TextEditingController();
+  _ProductFilter productFilter = _ProductFilter.all;
   bool scanning = false;
   bool working = false;
   bool uploadConfirming = false;
@@ -261,13 +273,34 @@ class _PickListPageState extends State<PickListPage> {
         builder: (context, state) {
           final all = state.visibleItems;
           final q = query.text.trim().toLowerCase();
-          final rows = q.isEmpty
-              ? all
-              : all.where((item) {
-                  return item.itemCode.toLowerCase().contains(q) ||
-                      item.itemName.toLowerCase().contains(q) ||
-                      item.barcode.toLowerCase().contains(q);
-                }).toList();
+          final rows = all.where((item) {
+            if (productFilter != _ProductFilter.all &&
+                state.batchPicks[item.itemCode]?.outcome !=
+                    productFilter.outcome) {
+              return false;
+            }
+            return q.isEmpty ||
+                item.itemCode.toLowerCase().contains(q) ||
+                item.itemName.toLowerCase().contains(q) ||
+                item.barcode.toLowerCase().contains(q);
+          }).toList();
+          final counts = {
+            for (final filter in _ProductFilter.values)
+              filter: filter == _ProductFilter.all
+                  ? all.length
+                  : all
+                        .where(
+                          (item) =>
+                              state.batchPicks[item.itemCode]?.outcome ==
+                              filter.outcome,
+                        )
+                        .length,
+          };
+          final filterColor = productFilter.outcome == null
+              ? AppTheme.deepBlue
+              : PickingOutcomeStyle.forOutcome(
+                  productFilter.outcome!,
+                ).foreground;
 
           return Stack(
             children: [
@@ -294,30 +327,160 @@ class _PickListPageState extends State<PickListPage> {
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-                    child: TextField(
-                      controller: query,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        hintText: 'Search item, code, or barcode...',
-                        prefixIcon: Icon(Icons.search),
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: query,
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              hintText: 'Search item, code, or barcode...',
+                              prefixIcon: Icon(Icons.search),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        PopupMenuButton<_ProductFilter>(
+                          key: const ValueKey('preparation-product-filter'),
+                          tooltip: 'Filter products: ${productFilter.label}',
+                          initialValue: productFilter,
+                          color: Colors.white,
+                          surfaceTintColor: Colors.transparent,
+                          position: PopupMenuPosition.under,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          onSelected: (value) =>
+                              setState(() => productFilter = value),
+                          itemBuilder: (_) => [
+                            for (final filter in _ProductFilter.values)
+                              PopupMenuItem(
+                                value: filter,
+                                key: ValueKey(
+                                  'preparation-filter-${filter.name}',
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      filter == productFilter
+                                          ? Icons.check_circle_rounded
+                                          : filter.outcome == null
+                                          ? Icons.list_alt_rounded
+                                          : PickingOutcomeStyle.forOutcome(
+                                              filter.outcome!,
+                                            ).icon,
+                                      color: filter.outcome == null
+                                          ? AppTheme.deepBlue
+                                          : PickingOutcomeStyle.forOutcome(
+                                              filter.outcome!,
+                                            ).foreground,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: Text(filter.label)),
+                                    const SizedBox(width: 12),
+                                    Text('${counts[filter]}'),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          child: Container(
+                            width: 136,
+                            constraints: const BoxConstraints(minHeight: 56),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: productFilter.outcome == null
+                                  ? const Color(0xffeef7fd)
+                                  : PickingOutcomeStyle.forOutcome(
+                                      productFilter.outcome!,
+                                    ).background,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: filterColor.withValues(alpha: .3),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.filter_alt_outlined,
+                                  color: filterColor,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    productFilter.shortLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: filterColor,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.expand_more_rounded,
+                                  color: filterColor,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
-                    child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final item = rows[index];
-                        return _PickItemCard(
-                          item: item,
-                          key: ValueKey('pick_${item.itemCode}'),
-                          batchPick: state.batchPicks[item.itemCode],
-                          onTap: () => _openItem(item, state),
-                        );
-                      },
-                    ),
+                    child: rows.isEmpty
+                        ? Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.search_off_rounded,
+                                    size: 36,
+                                    color: AppTheme.navy,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'No products match.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  if (q.isNotEmpty ||
+                                      productFilter != _ProductFilter.all)
+                                    TextButton.icon(
+                                      onPressed: () => setState(() {
+                                        query.clear();
+                                        productFilter = _ProductFilter.all;
+                                      }),
+                                      icon: const Icon(Icons.restart_alt),
+                                      label: const Text('Show all products'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
+                            itemCount: rows.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final item = rows[index];
+                              return _PickItemCard(
+                                item: item,
+                                key: ValueKey('pick_${item.itemCode}'),
+                                batchPick: state.batchPicks[item.itemCode],
+                                onTap: () => _openItem(item, state),
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),

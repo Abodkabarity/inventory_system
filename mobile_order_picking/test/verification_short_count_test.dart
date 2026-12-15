@@ -28,7 +28,7 @@ void main() {
         ..preparedQty = 1;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.products.first, '0001', 1);
       g.preparedQty = 2;
       g.branches = [
@@ -38,7 +38,7 @@ void main() {
             {
               'category': 'General',
               'phase': 'working',
-              'verifier': 'Verifier',
+              'verifier': '1025',
               'preparation_complete': true,
               'preparation_version': g.preparationVersion,
             },
@@ -65,7 +65,7 @@ void main() {
         ..preparedQty = 2;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       g.offline = true;
       final calls = g.calls.length;
       final p = c.products.first;
@@ -104,7 +104,7 @@ void main() {
         ..preparationComplete = false;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(
         c.products.first,
         '0001',
@@ -144,7 +144,7 @@ void main() {
         ..preparedQty = 1;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.products.first, '0001', 1);
       g.preparedQty = 2;
       await c.heartbeat();
@@ -171,7 +171,7 @@ void main() {
       ..preparedQty = 2;
     final c = VerificationController(g, '2026-12-10');
     await c.start();
-    await c.acquire('SAMA', 'General', 'Verifier');
+    await c.acquire('SAMA', 'General', '1025');
     final answer = Completer<bool>();
     final shown = Completer<void>();
     final save = c.record(
@@ -199,7 +199,7 @@ void main() {
         ..preparedQty = 1;
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'Verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       setup.dispose();
       g.offline = true;
       final c = VerificationController(g, '2026-12-10');

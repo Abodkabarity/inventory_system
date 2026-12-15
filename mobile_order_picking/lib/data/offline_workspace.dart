@@ -166,6 +166,10 @@ class OfflineWorkspace {
         final code = next['item_code'] as String;
         final old = rows[code] as Map?;
         final incoming = (fresh['budgets'] as Map?)?[code] as Map?;
+        final wholeUpgrade =
+            old != null &&
+            fresh['batch_unit'] == 'whole_box_v1' &&
+            budget(code).allocations.any((b) => b.qty != b.qty.truncate());
         final sameSavedOutcome =
             old != null &&
             old['status'] == next['status'] &&
@@ -185,7 +189,7 @@ class OfflineWorkspace {
             old['id'] != next['id'] ||
             (!untouched && !sameSavedOutcome) ||
             old['expected_qty'] != next['expected_qty'] ||
-            (incoming['qty'] as num) < budget(code).qty ||
+            (!wholeUpgrade && (incoming['qty'] as num) < budget(code).qty) ||
             (dirty.containsKey(code) && old['revision'] != next['revision'])) {
           continue;
         }
@@ -193,9 +197,10 @@ class OfflineWorkspace {
           for (final b in incoming['allocations'] as List)
             b['batch_no'] as String: b['qty'] as num,
         };
-        if (budget(
-          code,
-        ).allocations.any((b) => (allocation[b.batchNo] ?? 0) < b.qty)) {
+        if (!wholeUpgrade &&
+            budget(
+              code,
+            ).allocations.any((b) => (allocation[b.batchNo] ?? 0) < b.qty)) {
           continue;
         }
         budgets[code] = incoming;
@@ -204,6 +209,7 @@ class OfflineWorkspace {
       }
       await persist({
         ...data,
+        'batch_unit': fresh['batch_unit'] ?? data['batch_unit'],
         'base': rows,
         'budgets': budgets,
         'lines': local.values.toList(),
@@ -309,6 +315,7 @@ class OfflineWorkspace {
       if (amount == null ||
           !amount.isFinite ||
           amount < 0 ||
+          amount != amount.truncate() ||
           amount > base.qty ||
           (amount == 0 &&
               !{'not_found', 'barcode_unreadable'}.contains(action))) {
@@ -338,13 +345,18 @@ class OfflineWorkspace {
           'handled_at': DateTime.now().toUtc().toIso8601String(),
           'allocations': [
             for (final b in base.allocations)
-              if (remaining > 0)
+              if (remaining > 0 && b.qty >= 1)
                 {
                   'batch_no': b.batchNo,
                   'qty': take(b.qty, () => remaining, (n) => remaining = n),
                 },
           ],
         });
+      if (remaining != 0) {
+        throw StateError(
+          'Not enough whole BOX capacity. Connect and refresh this section.',
+        );
+      }
       final rows = {
         ...lines.map((k, v) => MapEntry(k, encode(v))),
         item.itemCode: next,
@@ -376,7 +388,8 @@ class OfflineWorkspace {
   }
 
   num take(num available, num Function() get, void Function(num) set) {
-    final n = available < get() ? available : get();
+    final whole = available.truncate();
+    final n = whole < get() ? whole : get();
     set(get() - n);
     return n;
   }

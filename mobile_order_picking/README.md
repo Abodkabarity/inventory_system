@@ -2,7 +2,7 @@
 
 Store/Inventory app with separate preparation and blind Verification Scanning.
 
-- Preparation opens the current work cycle. Choose a branch, preparer and
+- Preparation opens the current work cycle. Choose a branch, employee ID and
   Medicine/General section. Download its authoritative batch reservation online,
   then scan/record locally offline. First Qty is blank; rescanning shows the prior
   total for editing. Zero records Not found. A successful durable save closes the
@@ -19,10 +19,12 @@ Store/Inventory app with separate preparation and blind Verification Scanning.
   requires internet once and proves its original claim/revision. Settled Transfers
   and final verification prevent conflicting edits. Changed preparation invalidates
   old export approval; quantities and unused batches stay protected for the branch.
-- Verification requires an independent name before branches. It starts after
+- Verification requires an independent employee ID before branches. It starts after
   batch reservations are ready, alongside preparation. Source Qty stays hidden.
   Each camera match closes the camera; enter a blank count and press Scan product
-  for the next scan. Scanning is done unlocks only after the preparer confirms and
+  for the next scan. Rescanning a counted product opens Already scanned with your
+  previous count and a total to update; Update replaces the old total. Web saved
+  rows offer Edit instead of Delete. Scanning is done unlocks only after the preparer confirms and
   uploads the full section. Store reviews differences before export can unlock.
 - Work cycles are 9 PM to 9 PM UAE, keyed by their closing date. The mobile app
   exposes only current-cycle work. History survives cycle changes; a verified
@@ -35,7 +37,7 @@ dependency `../packages/picking_verification` must be present. For Android scann
 Release verification, keep `android/app/proguard-rules.pro` and run
 `python test/verify_release_scanner.py build/app/outputs/flutter-apk/app-release.apk`.
 Future APK builds require the user's explicit request. This requested update is
-1.0.11+12. Do not change signing keys when building a routine update.
+1.0.12+13. Do not change signing keys when building a routine update.
 
 Backend migration history and architecture are in the root `supabase/migrations/`
 and `docs/mobile_*.md`. Database integration tests use disposable schemas through

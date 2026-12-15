@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:picking_verification/employee_id.dart'
+    show EmployeeIdInputFormatter;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/date_utils_uae.dart';
+import '../../core/preparation_employee_id.dart';
 import '../../core/store_branch_identity_registry.dart';
 import '../../domain/entities.dart';
 import '../../domain/picking_live.dart';
@@ -23,7 +26,12 @@ class BranchSelectPage extends StatefulWidget {
 
 class _BranchSelectPageState extends State<BranchSelectPage> {
   late final picker = TextEditingController(
-    text: context.read<MobileOrderBloc>().state.pickerName,
+    text:
+        isPreparationEmployeeId(
+          context.read<MobileOrderBloc>().state.pickerName,
+        )
+        ? context.read<MobileOrderBloc>().state.pickerName
+        : '',
   );
   final focus = FocusNode();
   @override
@@ -62,10 +70,13 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
   ) => BlocConsumer<MobileOrderBloc, MobileOrderState>(
     listenWhen: (a, b) => a.pickerName != b.pickerName,
     listener: (_, s) {
-      if (picker.text != s.pickerName) {
+      final employeeId = isPreparationEmployeeId(s.pickerName)
+          ? s.pickerName
+          : '';
+      if (picker.text != employeeId) {
         picker.value = TextEditingValue(
-          text: s.pickerName,
-          selection: TextSelection.collapsed(offset: s.pickerName.length),
+          text: employeeId,
+          selection: TextSelection.collapsed(offset: employeeId.length),
         );
       }
     },
@@ -75,6 +86,9 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
           .where((b) => b.name == state.selectedBranch)
           .firstOrNull;
       final busy = state.busyMessage.isNotEmpty;
+      final employeeIds = state.pickerNames
+          .where(isPreparationEmployeeId)
+          .toList();
       return Scaffold(
         appBar: AppBar(
           backgroundColor: const Color(0xfffbfdff),
@@ -283,6 +297,7 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
                           ),
                           const SizedBox(height: 10),
                           TextField(
+                            key: const ValueKey('preparation-employee-id'),
                             controller: picker,
                             focusNode: focus,
                             style: const TextStyle(
@@ -290,10 +305,17 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
                               color: workspaceNavy,
                               fontWeight: FontWeight.w600,
                             ),
-                            textCapitalization: TextCapitalization.words,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              signed: false,
+                              decimal: false,
+                            ),
+                            textInputAction: TextInputAction.done,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            inputFormatters: const [EmployeeIdInputFormatter()],
                             onChanged: (v) => bloc.add(PickerNameChanged(v)),
                             decoration: const InputDecoration(
-                              hintText: 'Enter your name',
+                              hintText: 'Employee ID',
                               prefixIcon: Icon(
                                 Icons.person_outline,
                                 color: workspaceNavy,
@@ -302,13 +324,13 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
                               fillColor: Color(0xffedf8ff),
                             ),
                           ),
-                          if (state.pickerNames.isNotEmpty) ...[
+                          if (employeeIds.isNotEmpty) ...[
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 6,
                               runSpacing: 4,
                               children: [
-                                for (final name in state.pickerNames)
+                                for (final name in employeeIds)
                                   ChoiceChip(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -342,7 +364,7 @@ class _BranchSelectPageState extends State<BranchSelectPage> {
                                     Icons.person_add_alt_1,
                                     size: 16,
                                   ),
-                                  label: const Text('New person'),
+                                  label: const Text('New ID'),
                                   onPressed: () {
                                     bloc.add(const PickerNameChanged(''));
                                     focus.requestFocus();

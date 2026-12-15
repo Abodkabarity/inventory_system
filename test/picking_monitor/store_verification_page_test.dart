@@ -78,11 +78,12 @@ class DesktopVerificationGateway implements VerificationGateway {
         ],
       };
     }
-    if (p['p_action'] == 'limits')
+    if (p['p_action'] == 'limits') {
       return {
         'count_limits': {'P1': countLimit},
         ...comparison,
       };
+    }
     if (p['p_action'] == 'claim') {
       return {
         'branch': 'HRT Center',
@@ -132,7 +133,7 @@ void main() {
       await t.pumpAndSettle();
       final search = find.byKey(const ValueKey('verification-branch-search'));
       expect(search, findsNothing);
-      await t.enterText(find.byType(TextField), 'Independent verifier');
+      await t.enterText(find.byType(TextField), '1200');
       await t.pumpAndSettle();
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
@@ -223,7 +224,7 @@ void main() {
       await t.pumpWidget(app());
       await t.pumpAndSettle();
       expect(find.text('HRT Center'), findsNothing);
-      await t.enterText(find.byType(TextField), 'Independent verifier');
+      await t.enterText(find.byType(TextField), '1200');
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Continue'));
       await t.tap(find.text('Continue'));
@@ -288,16 +289,16 @@ void main() {
     },
   );
   testWidgets(
-    'saved scan deletion is confirmed, durable and can be scanned again inside Store shell',
+    'Edit opens the existing saved quantity and replaces it durably offline',
     (t) async {
       t.view.physicalSize = const Size(1280, 900);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final gateway = DesktopVerificationGateway();
+      final gateway = DesktopVerificationGateway()..preparationComplete = false;
       final saved = VerificationController(gateway, '2026-12-10');
       await saved.start();
-      await saved.acquire('HRT Center', 'General', 'Independent verifier');
+      await saved.acquire('HRT Center', 'General', '1200');
       await saved.record(saved.products.single, '0001', 2);
       saved.dispose();
       final controller = VerificationController(gateway, '2026-12-10');
@@ -309,19 +310,33 @@ void main() {
       await t.pumpAndSettle();
       final before = gateway.calls.length;
       gateway.offline = true;
-      final delete = find.byKey(const ValueKey('delete-scan:P1'));
-      await t.tap(delete);
+      final edit = find.byKey(const ValueKey('edit-scan:P1'));
+      expect(find.text('Delete'), findsNothing);
+      await t.tap(edit);
       await t.pumpAndSettle();
-      expect(find.text('Delete this saved count?'), findsOneWidget);
+      final qty = find.widgetWithText(TextField, 'Your total counted Qty');
+      expect(t.widget<TextField>(qty).controller!.text, '2');
+      expect(
+        t
+            .widget<TextField>(find.widgetWithText(TextField, 'Barcode'))
+            .controller!
+            .text,
+        '0001',
+      );
+      expect(t.widget<TextField>(qty).focusNode!.hasFocus, true);
+      expect(controller.quantity('P1'), 2);
       await t.tap(find.text('Cancel').last);
       await t.pumpAndSettle();
       expect(controller.quantity('P1'), 2);
-      await t.tap(delete);
+      await t.tap(edit);
       await t.pumpAndSettle();
-      await t.tap(find.text('Delete count'));
+      await t.enterText(qty, '1');
       await t.pumpAndSettle();
-      expect(controller.counts, isEmpty);
-      expect(find.byKey(const ValueKey('delete-scan:P1')), findsNothing);
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(controller.quantity('P1'), 1);
+      expect(controller.counts, hasLength(1));
+      expect(edit, findsOneWidget);
       expect(
         t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
         const Color(0xff15803d),
@@ -337,8 +352,7 @@ void main() {
       await t.pumpWidget(const SizedBox());
       final restored = VerificationController(gateway, '2026-12-10');
       await restored.start();
-      expect(restored.counts, isEmpty);
-      await restored.record(restored.products.single, '0001', 1);
+      expect(restored.counts, hasLength(1));
       expect(restored.quantity('P1'), 1);
       restored.dispose();
     },
@@ -373,7 +387,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      await t.enterText(find.byType(TextField), 'Independent verifier');
+      await t.enterText(find.byType(TextField), '1200');
       await t.pumpAndSettle();
       expect(find.text('HRT Center'), findsNothing);
       await expectLater(
@@ -445,7 +459,7 @@ void main() {
       );
       await t.tap(find.text('Start scanning'));
       await t.pumpAndSettle();
-      expect(c.workspace!['verifier'], 'Independent verifier');
+      expect(c.workspace!['verifier'], '1200');
       final before = gateway.calls.length;
       final scan = find.widgetWithText(TextField, 'Barcode');
       await t.enterText(scan, 'WRONG');
@@ -551,17 +565,25 @@ void main() {
       await t.tap(find.byTooltip('Scan with camera'));
       await t.pumpAndSettle();
       expect(cameraCalls, 1);
-      expect(t.widget<TextField>(qty).controller!.text, '');
-      await t.enterText(qty, '0');
-      await t.pumpAndSettle();
-      await t.testTextInput.receiveAction(TextInputAction.done);
+      expect(find.text('Already scanned'), findsOneWidget);
+      expect(find.text('Previously scanned: 3 BOX'), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(
+              find.byKey(const ValueKey('verification-duplicate-qty')),
+            )
+            .controller!
+            .text,
+        '3',
+      );
+      await t.tap(find.text('Update'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);
       expect(find.text('3 BOX'), findsOneWidget);
       await t.pump(const Duration(seconds: 6));
       await t.pumpAndSettle();
-      expect(find.text('Count saved on this device.'), findsNothing);
+      expect(find.text('Count updated on this device.'), findsNothing);
       expect(t.takeException(), isNull);
       await expectLater(
         find.byType(StoreVerificationPage),
@@ -580,16 +602,16 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('HRT Center'), findsNothing);
-      await t.tap(find.text('Independent verifier'));
+      await t.tap(find.text('1200'));
       await t.pumpAndSettle();
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Independent verifier',
+        '1200',
       );
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
       expect(find.text('HRT Center'), findsOneWidget);
-      await t.tap(find.text('Change name'));
+      await t.tap(find.text('Change ID'));
       await t.pumpAndSettle();
       expect(find.text('HRT Center'), findsNothing);
       await t.pumpWidget(const SizedBox());
@@ -604,7 +626,7 @@ void main() {
       final gateway = DesktopVerificationGateway();
       final saved = VerificationController(gateway, '2026-12-10');
       await saved.start();
-      await saved.acquire('HRT Center', 'General', 'Independent verifier');
+      await saved.acquire('HRT Center', 'General', '1200');
       saved.dispose();
       final c = VerificationController(gateway, '2026-12-10');
       await t.pumpWidget(
@@ -645,7 +667,7 @@ void main() {
       final gateway = DesktopVerificationGateway();
       final saved = VerificationController(gateway, '2026-12-10');
       await saved.start();
-      await saved.acquire('HRT Center', 'General', 'Independent verifier');
+      await saved.acquire('HRT Center', 'General', '1200');
       await saved.record(saved.products.single, '0001', 2);
       saved.dispose();
       final controller = VerificationController(gateway, '2026-12-10');

@@ -22,14 +22,14 @@ void main() {
               'ready': true,
               'preparation_complete': false,
               'phase': 'working',
-              'verifier': 'Verifier',
+              'verifier': '1025',
             },
           ],
         },
       ];
       final c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       await c.record(c.products.first, '0001', 2);
       final before = g.calls.length;
       g.preparationComplete = true;
@@ -56,7 +56,7 @@ void main() {
       addTearDown(g.events.close);
       var c = VerificationController(g, '2026-12-10');
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       expect(c.canFinish, isFalse);
       g.offline = true;
       final calls = g.calls.length;
@@ -89,7 +89,7 @@ void main() {
       final c = VerificationController(g, '2026-12-10');
       addTearDown(c.dispose);
       await c.start();
-      await c.acquire('SAMA', 'General', 'Verifier');
+      await c.acquire('SAMA', 'General', '1025');
       final product = c.lookup('0001').single;
       await c.record(product, '0001', 2);
       g.rejectEarlyFinish = true;
@@ -118,7 +118,7 @@ void main() {
       addTearDown(g.events.close);
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
-      await setup.acquire('SAMA', 'General', 'Verifier');
+      await setup.acquire('SAMA', 'General', '1025');
       setup.dispose();
       final c = VerificationController(g, '2026-12-10');
       await t.pumpWidget(

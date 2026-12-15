@@ -55,6 +55,15 @@ class _VerificationPageState extends State<VerificationPage>
   String? _lastClaim;
   void _ownershipChanged() {
     if (mounted &&
+        !c.hasWork &&
+        identityConfirmed &&
+        !isScannerEmployeeId(name.text)) {
+      setState(() {
+        identityConfirmed = false;
+        name.clear();
+      });
+    }
+    if (mounted &&
         ((c.fenced && !_wasFenced) ||
             (_lastClaim != null && c.claim != _lastClaim))) {
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -68,8 +77,16 @@ class _VerificationPageState extends State<VerificationPage>
       await c.start();
       final prefs = await SharedPreferences.getInstance();
       recentNames = prefs.getStringList(namesKey) ?? [];
-      name.text =
-          c.workspace?['verifier'] as String? ?? recentNames.firstOrNull ?? '';
+      final previous = c.workspace?['verifier'] as String?;
+      // Existing claims keep their exact owner/receipts, including legacy names.
+      if (c.hasWork && previous != null && !isScannerEmployeeId(previous)) {
+        name.text = previous;
+        identityConfirmed = true;
+      } else {
+        name.text = previous != null && isScannerEmployeeId(previous)
+            ? previous
+            : recentNames.where(isScannerEmployeeId).firstOrNull ?? '';
+      }
       if (mounted) setState(() => ready = true);
     } catch (_) {
       if (mounted) {
@@ -167,8 +184,8 @@ class _VerificationPageState extends State<VerificationPage>
   }
 
   Future<void> confirmIdentity() async {
-    final person = name.text.trim();
-    if (identityLocked || person.length < 2 || person.length > 80) return;
+    final person = name.text;
+    if (identityLocked || !isScannerEmployeeId(person)) return;
     setState(() => choosingIdentity = true);
     try {
       final previous = c.workspace?['verifier'] as String?;
@@ -214,7 +231,7 @@ class _VerificationPageState extends State<VerificationPage>
         ...recentNames.where((p) => p.toLowerCase() != person.toLowerCase()),
       ].take(12).toList();
       if (!await prefs.setStringList(namesKey, names)) {
-        throw StateError('Could not save your name. Please retry.');
+        throw StateError('Could not save your Employee ID. Please retry.');
       }
       recentNames = names;
       name.text = person;
@@ -240,8 +257,7 @@ class _VerificationPageState extends State<VerificationPage>
     final choices = <String>[];
     for (final person in [...recentNames, ...widget.verifierNames]) {
       final value = person.trim();
-      if (value.length >= 2 &&
-          value.length <= 80 &&
+      if (isScannerEmployeeId(value) &&
           !choices.any((p) => p.toLowerCase() == value.toLowerCase())) {
         choices.add(value);
       }
@@ -252,10 +268,7 @@ class _VerificationPageState extends State<VerificationPage>
     Widget continueButton() => WorkspacePrimaryButton(
       label: 'Continue',
       icon: choosingIdentity ? Icons.hourglass_top : Icons.arrow_forward,
-      onPressed:
-          identityLocked ||
-              name.text.trim().length < 2 ||
-              name.text.trim().length > 80
+      onPressed: identityLocked || !isScannerEmployeeId(name.text)
           ? null
           : confirmIdentity,
     );
@@ -303,8 +316,8 @@ class _VerificationPageState extends State<VerificationPage>
                         const SizedBox(height: 12),
                         Text(
                           c.hasWork
-                              ? 'Confirm your name to resume saved work, or choose a new person.'
-                              : 'Choose your own name or enter a new one before viewing branches.',
+                              ? 'Confirm your Employee ID to resume saved work, or enter a different ID.'
+                              : 'Choose your Employee ID or enter it before viewing branches.',
                           style: const TextStyle(
                             fontFamily: 'Roboto',
                             fontSize: 16,
@@ -315,7 +328,7 @@ class _VerificationPageState extends State<VerificationPage>
                         if (choices.isNotEmpty) ...[
                           const SizedBox(height: 24),
                           const Text(
-                            'Choose your name',
+                            'Choose your Employee ID',
                             style: TextStyle(
                               fontFamily: 'Roboto',
                               color: workspaceNavy,
@@ -367,11 +380,20 @@ class _VerificationPageState extends State<VerificationPage>
                         ],
                         const SizedBox(height: 24),
                         TextField(
+                          key: const ValueKey('scanner-employee-id'),
                           controller: name,
                           focusNode: nameFocus,
                           enabled: !identityLocked,
-                          maxLength: 80,
-                          textCapitalization: TextCapitalization.words,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            signed: false,
+                            decimal: false,
+                          ),
+                          textInputAction: TextInputAction.done,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          inputFormatters: const [
+                            EmployeeIdInputFormatter(maxLength: 80),
+                          ],
                           style: const TextStyle(
                             fontFamily: 'Roboto',
                             fontSize: 20,
@@ -381,8 +403,8 @@ class _VerificationPageState extends State<VerificationPage>
                           onChanged: (_) => setState(() {}),
                           onSubmitted: (_) => confirmIdentity(),
                           decoration: InputDecoration(
-                            labelText: 'Verifier name',
-                            hintText: 'Enter your own name',
+                            labelText: 'Employee ID',
+                            hintText: 'Employee ID',
                             floatingLabelBehavior: FloatingLabelBehavior.always,
                             filled: true,
                             fillColor: const Color(0xffeef8ff),
@@ -439,7 +461,7 @@ class _VerificationPageState extends State<VerificationPage>
                             ),
                           ),
                           icon: const Icon(Icons.person_add_alt_1),
-                          label: const Text('New person'),
+                          label: const Text('New ID'),
                         ),
                         const SizedBox(height: 24),
                         if (!compact) continueButton(),
@@ -505,36 +527,45 @@ class _VerificationPageState extends State<VerificationPage>
     BlindProduct p,
     String barcode, {
     bool replace = false,
+    bool previouslyScanned = false,
   }) async {
     final token = c.claim;
+    Future<bool> saveCount(num qty) async {
+      if (token != c.claim || c.fenced) {
+        throw StateError('This scan is locked. Recover synchronization.');
+      }
+      return c.record(
+        p,
+        barcode,
+        qty,
+        replace: replace,
+        reviewShort: (review) async => mounted && token == c.claim && !c.fenced
+            ? showVerificationShortCount(
+                context,
+                productName: p.name,
+                expected: review.expected,
+                total: review.total,
+              )
+            : false,
+      );
+    }
+
     final qty = await showDialog<num>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _CountDialog(
-        product: p,
-        previous: c.quantity(p.code),
-        replace: replace,
-        onSave: (qty) async {
-          if (token != c.claim || c.fenced) {
-            throw StateError('This scan is locked. Recover synchronization.');
-          }
-          return c.record(
-            p,
-            barcode,
-            qty,
-            replace: replace,
-            reviewShort: (review) async =>
-                mounted && token == c.claim && !c.fenced
-                ? showVerificationShortCount(
-                    context,
-                    productName: p.name,
-                    expected: review.expected,
-                    total: review.total,
-                  )
-                : false,
-          );
-        },
-      ),
+      builder: (_) => previouslyScanned
+          ? SavedVerificationCountDialog(
+              productName: p.name,
+              itemCode: p.code,
+              previous: c.quantity(p.code),
+              onSave: saveCount,
+            )
+          : _CountDialog(
+              product: p,
+              previous: c.quantity(p.code),
+              replace: replace,
+              onSave: saveCount,
+            ),
     );
     if (qty == null || !mounted || token != c.claim || c.fenced) return;
     success('Count saved on this device.');
@@ -593,8 +624,16 @@ class _VerificationPageState extends State<VerificationPage>
         );
       }
       if (product == null || !current()) return;
-      success('Barcode scanned successfully.');
-      await edit(product, result.barcode);
+      final duplicate = c.counts.any(
+        (row) => row['item_code'] == product!.code,
+      );
+      if (!duplicate) success('Barcode scanned successfully.');
+      await edit(
+        product,
+        result.barcode,
+        replace: duplicate,
+        previouslyScanned: duplicate,
+      );
     } finally {
       if (mounted) setState(() => scanFlowOpen = false);
     }
@@ -724,7 +763,8 @@ class _VerificationPageState extends State<VerificationPage>
               onPressed: c.busy || scanFlowOpen || c.uncertain || c.fenced
                   ? null
                   : () => setState(() {
-                      name.text = w?['verifier'] as String? ?? name.text;
+                      final previous = w?['verifier'] as String? ?? name.text;
+                      name.text = isScannerEmployeeId(previous) ? previous : '';
                       identityConfirmed = false;
                     }),
               style: TextButton.styleFrom(
@@ -743,7 +783,7 @@ class _VerificationPageState extends State<VerificationPage>
               icon: const Icon(Icons.manage_accounts_outlined, size: 22),
               label: Text(
                 w == null
-                    ? 'Scanning as ${name.text} - Change name'
+                    ? 'Scanning as ${name.text} - Change ID'
                     : 'Change verifier',
               ),
             ),
@@ -858,10 +898,10 @@ class _VerificationPageState extends State<VerificationPage>
             enabled &&
                 !identityLocked &&
                 identityConfirmed &&
-                name.text.trim().length >= 2
+                isScannerEmployeeId(name.text)
             ? () => run(() async {
-                if (name.text.trim().length < 2) {
-                  c.message = 'Enter your verifier name first.';
+                if (!isScannerEmployeeId(name.text)) {
+                  c.message = 'Enter your Employee ID first.';
                   throw StateError(c.message);
                 }
                 await c.acquire(
