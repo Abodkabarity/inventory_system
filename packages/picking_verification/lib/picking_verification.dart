@@ -95,6 +95,21 @@ class VerificationCountError implements Exception {
   String toString() => message;
 }
 
+class UnscannedProduct {
+  final String code, name;
+  const UnscannedProduct(this.code, this.name);
+}
+
+class VerificationMissingScans implements Exception {
+  static const message =
+      'These products were prepared but not scanned. Please check and scan them before finishing.';
+  final List<UnscannedProduct> products;
+  VerificationMissingScans(Iterable<UnscannedProduct> products)
+    : products = List.unmodifiable(products);
+  @override
+  String toString() => message;
+}
+
 class VerificationShortCount {
   final num expected, total;
   const VerificationShortCount({required this.expected, required this.total});
@@ -643,6 +658,33 @@ class VerificationController extends ChangeNotifier {
         // A definitive early-finish refusal did not commit a receipt. Let the
         // verifier keep counting instead of trapping them in synchronization.
         await _save({...workspace!, 'pending': null});
+        Map? detail;
+        try {
+          final value = e.details is String
+              ? jsonDecode(e.details as String)
+              : e.details;
+          if (value is Map) detail = value;
+        } catch (_) {
+          /* Legacy preparation-not-ready error has no JSON detail. */
+        }
+        if (detail?['reason'] == 'unscanned_prepared' &&
+            detail?['items'] is List) {
+          final products = <UnscannedProduct>[
+            for (final item in detail!['items'] as List)
+              if (item is Map &&
+                  item['item_code'] is String &&
+                  item['name'] is String)
+                UnscannedProduct(
+                  item['item_code'] as String,
+                  item['name'] as String,
+                ),
+          ];
+          if (products.isNotEmpty) {
+            message = VerificationMissingScans.message;
+            connected = true;
+            throw VerificationMissingScans(products);
+          }
+        }
         _preparationComplete = false;
       }
       if (workspace?['claim_pending'] == true &&

@@ -136,7 +136,7 @@ void main() {
     },
   );
   testWidgets(
-    'mobile short alarm reviews intact product/input then confirms a lower count',
+    'mobile short alarm has no Confirm and preserves input until the order total is entered',
     (t) async {
       final g = Gateway()..countLimit = 4;
       final setup = VerificationController(g, '2026-12-10');
@@ -187,9 +187,14 @@ void main() {
       expect(c.counts, isEmpty);
       await t.tap(find.text('Save count'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Confirm'));
+      expect(find.text('Confirm'), findsNothing);
+      expect(c.counts, isEmpty);
+      await t.tap(find.text('Review again'));
       await t.pumpAndSettle();
-      expect(c.quantity('P1'), 3);
+      await t.enterText(find.byType(TextField), '4');
+      await t.tap(find.text('Save count'));
+      await t.pumpAndSettle();
+      expect(c.quantity('P1'), 4);
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Count saved on this device.'), findsOneWidget);
       await t.pumpWidget(const SizedBox());

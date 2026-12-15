@@ -1,5 +1,27 @@
 # Project instructions
 
+## Unreadable prepared Qty and missing verification scans — 2026-12-15
+
+- Save positive Barcode unreadable prepared Qty with its note, offline edits and
+  exact upload recovery; keep real allocations/retained capacity and Store review.
+  Never fabricate a successful barcode. Store corrections preserve this outcome.
+- Final verification refuses ordinary positive prepared products with no saved
+  scan row. Show names/codes only; exclude unreadable and Not found/zero products.
+  Explicit scanned zero remains checked and follows difference review. Preserve
+  early scanning, authoritative preparation readiness and approval/export gates.
+- User removed Confirm from the existing lower-order warning: Review again only,
+  input retained and no write. Comparison remains against original order, not
+  preparation. Overcount and final Done confirmation are unchanged.
+- Installed migration 20261215054538; seven existing functions changed, one
+  revoked private helper added. 451 other functions, 264 policies, existing
+  privileges and 23 business fingerprints unchanged. Post-commit readback passed.
+  No production business writes, new public API, per-scan RPC or polling.
+- Mobile 134 and Store 46 tests passed (one existing Store skip), plus six final
+  mobile/two Store checks and disposable SQL regression. Scoped analysis clean.
+  User authorized master push and stop after remote verification; no Release/APK.
+  Details: docs/unreadable_qty_scan_finish_20261215.md; local evidence in outputs
+  with the same task name. Do not reapply the installed migration.
+
 ## Store Dashboard logout — requested publication 2026-12-14
 
 - User requested a Store Dashboard Log out action matching Inventory/Branch.

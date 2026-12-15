@@ -45,10 +45,7 @@ void main() {
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    final confirm = t.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Confirm'),
-    );
-    expect(confirm.style!.foregroundColor!.resolve({}), Colors.white);
+    expect(find.text('Confirm'), findsNothing);
     await t.tap(find.text('Review again'));
     await t.pumpAndSettle();
     expect(result, false);
@@ -56,7 +53,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-    'web undercount uses aggregate; review keeps inputs, exact total saves directly, confirm saves lower total',
+    'web undercount has Review again only; inputs remain and only exact total saves',
     (t) async {
       t.view.physicalSize = const Size(1280, 1000);
       t.view.devicePixelRatio = 1;
@@ -108,11 +105,13 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Confirm'));
+      expect(find.text('Confirm'), findsNothing);
+      await t.tap(find.text('Review again'));
       await t.pumpAndSettle();
-      expect(c.quantity('P1'), 2);
+      expect(c.quantity('P1'), 0);
       expect(g.calls.length, calls);
-      expect(t.widget<TextField>(barcode).controller!.text, '');
+      expect(t.widget<TextField>(barcode).controller!.text, '0001');
+      expect(t.widget<TextField>(qty).controller!.text, '2');
       await t.pumpWidget(const SizedBox());
     },
   );

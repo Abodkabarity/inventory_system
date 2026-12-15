@@ -167,7 +167,7 @@ void main() {
   testWidgets(
     'blind camera opens a blank count and unknown scan cannot open Qty',
     (t) async {
-      final g = Gateway();
+      final g = Gateway()..countLimit = 2;
       final c = VerificationController(g, '2026-12-10');
       await c.start();
       await c.acquire('SAMA', 'General', 'Verifier');
@@ -226,8 +226,6 @@ void main() {
       expect(find.textContaining('Prepared:'), findsNothing);
       await t.enterText(find.byType(TextField), '2');
       await t.tap(find.text('Save count'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Confirm'));
       await t.pumpAndSettle();
       expect(screenController.quantity('P1'), 2);
       expect(find.byType(BlindScannerPage), findsNothing);

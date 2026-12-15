@@ -262,7 +262,9 @@ class OfflineWorkspace {
         throw StateError('Barcode does not match this product.');
       }
       if (action == 'view' || action == 'scan_reserve') {
-        if (action == 'scan_reserve' && (l.notFound || l.barcodeUnreadable)) {
+        if (action == 'scan_reserve' &&
+            (l.notFound || l.barcodeUnreadable) &&
+            l.qty == 0) {
           final original = encode(budget(item.itemCode));
           return view(
             BatchPick.fromJson({
@@ -289,8 +291,10 @@ class OfflineWorkspace {
         throw StateError('This action requires Store review while offline.');
       }
       final base = budget(item.itemCode);
-      final amount = action == 'not_found' || action == 'barcode_unreadable'
+      final amount = action == 'not_found'
           ? 0
+          : action == 'barcode_unreadable'
+          ? (qty ?? 0)
           : qty;
       if (amount == null ||
           !amount.isFinite ||
@@ -341,7 +345,11 @@ class OfflineWorkspace {
           'revision': ((data['base'] as Map)[item.itemCode] as Map)['revision'],
           'qty': amount,
           'barcode': barcode ?? '',
-          'outcome': amount > 0 ? 'prepared' : action,
+          'outcome': action == 'barcode_unreadable'
+              ? 'barcode_unreadable'
+              : amount > 0
+              ? 'prepared'
+              : action,
           'returned': returned,
           if (l.uploaded ||
               ((data['dirty'] as Map?)?[item.itemCode]

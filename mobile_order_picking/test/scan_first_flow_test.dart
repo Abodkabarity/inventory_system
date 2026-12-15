@@ -401,6 +401,7 @@ void main() {
       'camera ${issue.$1} saves distinct outcome and moves item down without reservation or Qty dialog',
       (tester) async {
         final repo = FakeRepository();
+        if (issue.$2 == 'barcode_unreadable') repo.line = reserved();
         final (bloc, feed) = await start(tester, repo);
         await tester.tap(find.byKey(const ValueKey('pick_001')));
         await tester.pumpAndSettle();
@@ -456,7 +457,21 @@ void main() {
         }
         await tester.tap(find.text('Confirm'));
         await tester.pumpAndSettle();
-        expect(repo.actions, [issue.$2]);
+        if (issue.$2 == 'barcode_unreadable') {
+          expect(repo.actions, ['view']);
+          expect(find.byType(BatchPickDialog), findsOneWidget);
+          expect(repo.line!.barcodeUnreadable, false);
+          await tester.enterText(
+            find.byKey(const ValueKey('actual-picked-qty')),
+            '7',
+          );
+          await tester.tap(find.text('Confirm Qty'));
+          await tester.pumpAndSettle();
+          expect(repo.line!.qty, 7);
+          expect(repo.actions, ['view', 'barcode_unreadable']);
+        } else {
+          expect(repo.actions, [issue.$2]);
+        }
         expect(bloc.state.batchPicks['001']!.outcome, issue.$3);
         expect(bloc.state.visibleItems.last.itemCode, '001');
         expect(find.byType(BatchPickDialog), findsNothing);
@@ -477,7 +492,7 @@ void main() {
     );
   }
   testWidgets(
-    'manual unreadable fallback retains the existing issue confirmation with a reserved batch',
+    'closing unreadable quantity entry leaves the original reservation untouched',
     (tester) async {
       final repo = FakeRepository()..line = reserved();
       await start(tester, repo);
@@ -490,9 +505,13 @@ void main() {
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
       expect(find.text('Return reserved stock first'), findsNothing);
-      expect(repo.actions, ['barcode_unreadable']);
-      expect(repo.line!.barcodeUnreadable, true);
-      expect(find.byType(BatchPickDialog), findsNothing);
+      expect(repo.actions, ['view']);
+      expect(repo.line!.barcodeUnreadable, false);
+      expect(find.byType(BatchPickDialog), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(repo.line!.qty, 10);
+      expect(repo.actions, ['view']);
       await tester.pumpWidget(const SizedBox());
     },
   );

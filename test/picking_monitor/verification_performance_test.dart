@@ -23,7 +23,7 @@ class LargeCatalogGateway extends DesktopVerificationGateway {
             'barcodes': ['880${i.toString().padLeft(9, '0')}'],
           },
       ];
-      result['count_limits'] = {for (var i = 1; i <= 4000; i++) 'P$i': 100};
+      result['count_limits'] = {for (var i = 1; i <= 4000; i++) 'P$i': i};
     }
     return result;
   }
@@ -79,8 +79,6 @@ void main() {
         watch.reset();
         watch.start();
         await t.testTextInput.receiveAction(TextInputAction.done);
-        await t.pumpAndSettle();
-        await t.tap(find.text('Confirm'));
         await t.pumpAndSettle();
         watch.stop();
         saves.add(watch.elapsedMicroseconds / 1000);

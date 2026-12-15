@@ -338,7 +338,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final gateway = DesktopVerificationGateway();
+      final gateway = DesktopVerificationGateway()..countLimit = 3;
       final c = VerificationController(gateway, '2026-12-10');
       var cameraCalls = 0;
       await t.pumpWidget(
@@ -520,13 +520,11 @@ void main() {
         find.byType(StoreVerificationPage),
         matchesGoldenFile('goldens/store_verification_form.png'),
       );
-      await t.enterText(qty, '2');
+      await t.enterText(qty, '3');
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Confirm'));
-      await t.pumpAndSettle();
-      expect(c.quantity('P1'), 2);
+      expect(c.quantity('P1'), 3);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);
       expect(t.widget<TextField>(scan).controller!.text, '');
       expect(gateway.calls.length, before);
@@ -542,11 +540,9 @@ void main() {
       await t.pumpAndSettle();
       expect(cameraCalls, 1);
       expect(t.widget<TextField>(qty).controller!.text, '');
-      await t.enterText(qty, '1');
+      await t.enterText(qty, '0');
       await t.pumpAndSettle();
       await t.testTextInput.receiveAction(TextInputAction.done);
-      await t.pumpAndSettle();
-      await t.tap(find.text('Confirm'));
       await t.pumpAndSettle();
       expect(c.quantity('P1'), 3);
       expect(t.widget<TextField>(scan).focusNode!.hasFocus, true);

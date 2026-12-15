@@ -201,6 +201,63 @@ void main() {
   }
 
   test(
+    'positive unreadable Qty persists offline, keeps its note through restart and exact upload replay',
+    () async {
+      final remote = OfflineRemote();
+      addTearDown(remote.client.dispose);
+      final repo = await setup(remote);
+      final productOne = product('P1');
+      final before = remote.calls;
+      remote.online = false;
+      final saved = await repo.batchAction(
+        action: 'barcode_unreadable',
+        branch: 'TEST',
+        date: productOne.movementDate,
+        category: PickCategory.medicine,
+        pickerName: 'Picker',
+        itemCode: 'P1',
+        qty: 5,
+        barcode: '',
+      );
+      expect(saved.line!.qty, 5);
+      expect(saved.line!.barcodeUnreadable, true);
+      expect(saved.line!.allocations.fold<num>(0, (sum, b) => sum + b.qty), 5);
+      expect(remote.calls, before);
+      final restarted = MobileOrderRepositoryImpl(
+        remote,
+        MobileOrderLocalDataSource(),
+        currentWorkDate: () => productOne.movementDate,
+      );
+      expect(await restarted.resumeOffline(), isNotNull);
+      final restored = await restarted.loadBatchPicks(
+        branch: 'TEST',
+        date: productOne.movementDate,
+        category: PickCategory.medicine,
+        pickerName: 'Picker',
+      );
+      expect(restored['P1']!.qty, 5);
+      expect(restored['P1']!.barcodeUnreadable, true);
+      remote.online = true;
+      remote.loseReply = true;
+      Future<void> upload() => restarted.submitPickedItems(
+        branch: 'TEST',
+        date: productOne.movementDate,
+        pickerName: 'Picker',
+        category: PickCategory.medicine,
+        items: [productOne],
+        picked: {},
+      );
+      await expectLater(upload(), throwsException);
+      expect(remote.commits, 1);
+      remote.loseReply = false;
+      await upload();
+      expect(remote.commits, 1);
+      expect(remote.rows.first['qty'], 5);
+      expect(remote.rows.first['barcode_unreadable'], true);
+    },
+  );
+
+  test(
     'uploaded Qty can decrease, survive offline restart and replay one update upload',
     () async {
       final remote = OfflineRemote();

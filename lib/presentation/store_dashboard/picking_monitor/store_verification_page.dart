@@ -149,6 +149,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
   Future<void> run(Future<void> Function() action) async {
     try {
       await action();
+    } on VerificationMissingScans catch (e) {
+      if (mounted) await showVerificationMissingScans(context, e);
     } on VerificationCountError catch (e) {
       if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {
@@ -320,6 +322,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         clear();
         notice('Count saved on this device.');
       }
+    } on VerificationMissingScans catch (e) {
+      if (mounted) await showVerificationMissingScans(context, e);
     } on VerificationCountError catch (e) {
       if (mounted) {
         await showVerificationCountError(context, e.message);

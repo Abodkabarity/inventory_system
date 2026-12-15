@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'picking_verification.dart' show VerificationMissingScans;
 
 Future<bool> showVerificationShortCount(
   BuildContext context, {
@@ -37,7 +38,7 @@ Future<bool> showVerificationShortCount(
                 Text('Your counted total: ${qty(total)} BOX'),
                 const SizedBox(height: 16),
                 const Text(
-                  'Confirm this lower quantity, or review the product again.',
+                  'Please check the product and review the quantity again.',
                 ),
               ],
             ),
@@ -51,23 +52,61 @@ Future<bool> showVerificationShortCount(
               },
               child: const Text('Review again'),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xff0874ed),
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                if (answered) return;
-                answered = true;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Confirm'),
-            ),
           ],
         ),
       ) ??
       false;
 }
+
+Future<void> showVerificationMissingScans(
+  BuildContext context,
+  VerificationMissingScans error,
+) => showDialog<void>(
+  context: context,
+  barrierDismissible: false,
+  builder: (ctx) => AlertDialog(
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    icon: const Icon(Icons.qr_code_scanner, color: Color(0xffb3261e), size: 34),
+    title: const Text('Products not scanned'),
+    content: SizedBox(
+      width: 480,
+      height: MediaQuery.textScalerOf(ctx)
+          .scale(96 + error.products.length * 68.0)
+          .clamp(
+            120.0,
+            (MediaQuery.sizeOf(ctx).height * .45).clamp(120.0, 420.0),
+          ),
+      child: ListView.separated(
+        itemCount: error.products.length + 1,
+        separatorBuilder: (_, index) =>
+            index == 0 ? const SizedBox(height: 14) : const Divider(),
+        itemBuilder: (_, index) {
+          if (index == 0) return const Text(VerificationMissingScans.message);
+          final product = error.products[index - 1];
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              product.name,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(product.code),
+          );
+        },
+      ),
+    ),
+    actions: [
+      FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xff0874ed),
+          foregroundColor: Colors.white,
+        ),
+        onPressed: () => Navigator.pop(ctx),
+        child: const Text('Continue scanning'),
+      ),
+    ],
+  ),
+);
 
 Future<void> showVerificationWrongProduct(BuildContext context) {
   var answered = false;

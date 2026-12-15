@@ -1207,7 +1207,7 @@ class _CorrectQtyDialogState extends State<_CorrectQtyDialog> {
       restoredRequest = a.requestId;
       qty.text = '${a.qty}';
       note.text = a.note;
-      if (a.outcome != 'prepared') outcome = a.outcome;
+      outcome = a.outcome;
     }
     if (receipt != null && !refreshed) {
       refreshed = true;
@@ -1240,7 +1240,9 @@ class _CorrectQtyDialogState extends State<_CorrectQtyDialog> {
     setState(() => error = '');
     await saver.save(
       amount,
-      amount > 0 ? 'prepared' : outcome,
+      amount > 0
+          ? (outcome == 'barcode_unreadable' ? outcome : 'prepared')
+          : (outcome == 'prepared' ? 'not_found' : outcome),
       false,
       note.text.trim(),
     );
@@ -1392,9 +1394,27 @@ class _CorrectQtyDialogState extends State<_CorrectQtyDialog> {
                           ),
                         ),
                         const SizedBox(height: 12),
+                        if (amount != null && amount > 0)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Barcode unreadable'),
+                            subtitle: const Text(
+                              'Keep the prepared quantity and send this product for Store review.',
+                            ),
+                            value: outcome == 'barcode_unreadable',
+                            onChanged: saver.locked
+                                ? null
+                                : (v) => setState(
+                                    () => outcome = v == true
+                                        ? 'barcode_unreadable'
+                                        : 'prepared',
+                                  ),
+                          ),
                         if (amount == 0)
                           DropdownButtonFormField<String>(
-                            initialValue: outcome,
+                            initialValue: outcome == 'prepared'
+                                ? 'not_found'
+                                : outcome,
                             decoration: const InputDecoration(
                               labelText: 'Why Qty is zero',
                               border: OutlineInputBorder(),

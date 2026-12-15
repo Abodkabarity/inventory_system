@@ -105,6 +105,8 @@ class _VerificationPageState extends State<VerificationPage>
   Future<void> run(Future<void> Function() action) async {
     try {
       await action();
+    } on VerificationMissingScans catch (e) {
+      if (mounted) await showVerificationMissingScans(context, e);
     } on VerificationCountError catch (e) {
       if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {
@@ -1302,6 +1304,8 @@ class _CountDialogState extends State<_CountDialog> {
     try {
       saved = await widget.onSave(qty);
       if (mounted && saved) Navigator.pop(context, qty);
+    } on VerificationMissingScans catch (e) {
+      if (mounted) await showVerificationMissingScans(context, e);
     } on VerificationCountError catch (e) {
       if (mounted) await showVerificationCountError(context, e.message);
     } catch (_) {

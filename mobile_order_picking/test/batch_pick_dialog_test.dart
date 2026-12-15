@@ -105,10 +105,12 @@ class FakeRepository implements MobileOrderRepository {
         itemCode: itemCode,
         revision: revision + 1,
         status: 'confirmed',
-        qty: 0,
+        qty: action == 'barcode_unreadable' ? (qty ?? 0) : 0,
         expectedQty: 10,
         scannedBarcode: '',
-        allocations: const [],
+        allocations: action == 'barcode_unreadable' && (qty ?? 0) > 0
+            ? [BatchAllocation(batchNo: 'UNREAD', qty: qty!)]
+            : const [],
         notFound: action == 'not_found',
         barcodeUnreadable: action == 'barcode_unreadable',
         handledAt: DateTime.utc(2026, 11, 27, 12),

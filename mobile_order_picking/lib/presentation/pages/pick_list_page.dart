@@ -113,9 +113,12 @@ class _PickListPageState extends State<PickListPage> {
       }
       setState(() => working = true);
       BatchWorkspace response;
-      if (scanned.kind == ScannerResultKind.matched) {
+      if (scanned.kind == ScannerResultKind.matched ||
+          scanned.kind == ScannerResultKind.barcodeUnreadable) {
         response = await bloc.repository.batchAction(
-          action: 'scan_reserve',
+          action: scanned.kind == ScannerResultKind.matched
+              ? 'scan_reserve'
+              : 'view',
           branch: workspace.selectedBranch,
           date: workspace.date,
           category: workspace.selectedCategory!,
@@ -146,6 +149,8 @@ class _PickListPageState extends State<PickListPage> {
             repository: bloc.repository,
             reservation: response,
             scannedBarcode: scanned.barcode,
+            barcodeUnreadable:
+                scanned.kind == ScannerResultKind.barcodeUnreadable,
             isWorkspaceCurrent: () => _currentWorkspace(workspace),
             onSessionArchived: () => bloc.add(
               PreparationSessionArchived(workspace.categoryLease!.id),
@@ -168,6 +173,8 @@ class _PickListPageState extends State<PickListPage> {
               ScaffoldMessenger.of(context),
               saved.notFound
                   ? 'Saved: Not found (Qty 0). Upload to sync.'
+                  : saved.barcodeUnreadable
+                  ? 'Qty saved: ${saved.qty}. Barcode unreadable - Store review required.'
                   : 'Qty saved: ${saved.qty}. Upload to sync.',
               success: true,
             );

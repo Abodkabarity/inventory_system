@@ -19,6 +19,7 @@ class BatchPickDialog extends StatefulWidget {
   final MobileOrderRepository repository;
   final BatchWorkspace reservation;
   final String scannedBarcode;
+  final bool barcodeUnreadable;
   final bool Function()? isWorkspaceCurrent;
   final VoidCallback? onSessionArchived;
   const BatchPickDialog({
@@ -30,6 +31,7 @@ class BatchPickDialog extends StatefulWidget {
     required this.repository,
     required this.reservation,
     required this.scannedBarcode,
+    this.barcodeUnreadable = false,
     this.isWorkspaceCurrent,
     this.onSessionArchived,
   });
@@ -39,12 +41,16 @@ class BatchPickDialog extends StatefulWidget {
 
 class _BatchPickDialogState extends State<BatchPickDialog> {
   bool _canEdit(BatchPick? line) =>
-      (line?.status == 'confirmed' || line?.status == 'submitted') &&
-      line!.qty > 0 &&
-      !line.notFound &&
-      !line.barcodeUnreadable;
+      line != null &&
+      ((const ['confirmed', 'submitted'].contains(line.status) &&
+              line.qty > 0 &&
+              !line.notFound) ||
+          (widget.barcodeUnreadable &&
+              line.confirmed &&
+              line.qty == 0 &&
+              (line.notFound || line.barcodeUnreadable)));
   late final qty = TextEditingController(
-    text: _canEdit(widget.reservation.line)
+    text: _canEdit(widget.reservation.line) && widget.reservation.line!.qty > 0
         ? '${widget.reservation.line!.qty}'
         : '',
   );
@@ -98,6 +104,8 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
       final result = await _request(
         amount == 0
             ? 'not_found'
+            : widget.barcodeUnreadable
+            ? 'barcode_unreadable'
             : editing
             ? 'amend_pick'
             : 'confirm_pick',
@@ -139,7 +147,7 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
               (attemptedQty == 0
                   ? saved?.notFound == true
                   : saved?.notFound == false &&
-                        saved?.barcodeUnreadable == false));
+                        saved?.barcodeUnreadable == widget.barcodeUnreadable));
       if (saved?.confirmed == true && matchesAttempt) {
         Navigator.pop(context, result);
         return;
@@ -427,6 +435,10 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
                             labelText: editing
                                 ? 'Total picked Qty'
                                 : 'Actual picked Qty',
+                            helperText: widget.barcodeUnreadable
+                                ? 'Barcode unreadable - Store review required.'
+                                : null,
+                            helperMaxLines: 2,
                             hintText: '',
                             prefixIcon: Icon(Icons.numbers),
                           ),
