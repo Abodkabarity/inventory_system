@@ -9,7 +9,7 @@ import 'blind_verification_test.dart' show Gateway;
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
-    'preparation completion metadata unlocks finish with one coalesced refresh and no item reload',
+    'preparation completion coalesces directory and one owned comparison refresh without item reload',
     (t) async {
       final g = Gateway()..preparationComplete = false;
       addTearDown(g.events.close);
@@ -32,6 +32,7 @@ void main() {
       await c.acquire('SAMA', 'General', 'Verifier');
       await c.record(c.products.first, '0001', 2);
       final before = g.calls.length;
+      g.preparationComplete = true;
       (g.branches.single['sections'] as List).single['preparation_complete'] =
           true;
       for (var i = 0; i < 100; i++) {
@@ -42,8 +43,9 @@ void main() {
       await t.pumpAndSettle();
       expect(c.canFinish, isTrue);
       expect(c.quantity('P1'), 2);
-      expect(g.calls.length - before, 1);
-      expect(g.calls.last['name'], 'mobile_verify_directory');
+      expect(g.calls.length - before, 2);
+      expect(g.calls.last['p_action'], 'limits');
+      expect(g.calls.where((x) => x['p_action'] == 'claim').length, 1);
       c.dispose();
     },
   );

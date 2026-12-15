@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
-/// Preparation quantities remain absent. Order ceilings are validation-only.
+/// Preparation references and order ceilings are validation-only, never UI hints.
 abstract class VerificationGateway {
   String get account;
   Future<dynamic> rpc(String name, Map<String, dynamic> params);
@@ -130,6 +130,8 @@ class VerificationController extends ChangeNotifier {
   Object? _indexedCatalog;
   bool _savingCount = false;
   bool? _preparationComplete;
+  String? _preparationVersion;
+  Future<void>? _comparisonTask;
   Future<void>? _aligning;
   bool _foreground = true;
   StreamSubscription<void>? _live;
@@ -282,6 +284,7 @@ class VerificationController extends ChangeNotifier {
     }
     if (next == null || workspace?['claim_id'] != next['claim_id']) {
       _preparationComplete = next?['preparation_complete'] as bool?;
+      _preparationVersion = next?['preparation_version'] as String?;
     }
     workspace = next;
     _buildIndex();
@@ -358,6 +361,10 @@ class VerificationController extends ChangeNotifier {
             .firstOrNull;
         if (own != null && own['preparation_complete'] is bool) {
           _preparationComplete = own['preparation_complete'] as bool;
+          _preparationVersion = own['preparation_version'] as String?;
+          if (preparationComplete && !_hasPreparedReference && !_savingCount) {
+            await _refreshComparison();
+          }
         }
         if (own != null &&
             (own['phase'] != 'working' ||
@@ -452,6 +459,10 @@ class VerificationController extends ChangeNotifier {
           response is Map &&
           response['preparation_complete'] is bool) {
         _preparationComplete = response['preparation_complete'] as bool;
+        _preparationVersion = response['preparation_version'] as String?;
+        if (!_savingCount && response.containsKey('prepared_counts')) {
+          await _refreshComparison(response: response);
+        }
       }
       connected = true;
     } on PostgrestException catch (e) {
@@ -476,6 +487,7 @@ class VerificationController extends ChangeNotifier {
     bool replace = false,
     Future<bool> Function(VerificationShortCount)? reviewShort,
   }) async {
+    if (_comparisonTask != null) await _comparisonTask;
     _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError(
@@ -506,23 +518,39 @@ class VerificationController extends ChangeNotifier {
           total > 10000000) {
         throw const VerificationCountError();
       }
-      if (total < limit && reviewShort != null) {
-        final confirmed = await reviewShort(
-          VerificationShortCount(expected: limit, total: total),
-        );
-        if (!confirmed) return false;
-        // Confirmation applies only to the exact original claim/total/ceiling.
-        // Realtime handoff, route disposal or cycle rollover must fence it.
-        _requireCurrentCycle();
-        if (_disposed ||
-            claim != originalClaim ||
-            fenced ||
-            uncertain ||
-            (replace ? qty : quantity(product.code) + qty) != total ||
-            (workspace?['count_limits'] as Map?)?[product.code] != limit) {
-          throw StateError(
-            'This scan changed. Review the product and try again.',
+      if (reviewShort != null && preparationComplete) {
+        if (!_hasPreparedReference) {
+          await _refreshComparison(duringSave: true);
+        }
+        if (claim != originalClaim || fenced || uncertain) {
+          throw StateError('This scan is locked. Recover synchronization.');
+        }
+        if (preparationComplete && !_hasPreparedReference) {
+          throw const VerificationCountError(
+            'Connect once to check preparation. Your entered quantity is unchanged.',
           );
+        }
+        final prepared = (workspace?['prepared_counts'] as Map?)?[product.code];
+        if (preparationComplete && (prepared is! num || !prepared.isFinite)) {
+          throw const VerificationCountError();
+        }
+        if (preparationComplete && total != prepared) {
+          // There is no confirmation bypass, for either a lower or higher total.
+          await reviewShort(
+            VerificationShortCount(expected: prepared as num, total: total),
+          );
+          _requireCurrentCycle();
+          if (_disposed ||
+              claim != originalClaim ||
+              fenced ||
+              uncertain ||
+              (replace ? qty : quantity(product.code) + qty) != total ||
+              (workspace?['count_limits'] as Map?)?[product.code] != limit) {
+            throw StateError(
+              'This scan changed. Review the product and try again.',
+            );
+          }
+          return false;
         }
       }
       final rows = counts.where((r) => r['item_code'] != product.code).toList();
@@ -532,6 +560,72 @@ class VerificationController extends ChangeNotifier {
     } finally {
       _savingCount = false;
       await _alignCycle();
+    }
+  }
+
+  bool get _hasPreparedReference =>
+      workspace?['prepared_counts'] is Map &&
+      workspace?['preparation_version'] is String &&
+      (_preparationVersion == null ||
+          workspace?['preparation_version'] == _preparationVersion);
+
+  Future<void> _refreshComparison({
+    Map? response,
+    bool duringSave = false,
+  }) async {
+    if (_comparisonTask != null) return _comparisonTask;
+    if (workspace == null ||
+        uncertain ||
+        fenced ||
+        claim == null ||
+        (_savingCount && !duringSave)) {
+      return;
+    }
+    final originalClaim = claim;
+    final originalVersion = _preparationVersion;
+    final task = () async {
+      final result =
+          response ?? await gateway.rpc('mobile_verify', _params('limits'));
+      if (_disposed ||
+          _expired ||
+          claim != originalClaim ||
+          workspace == null ||
+          uncertain ||
+          fenced) {
+        return;
+      }
+      if (result is! Map) return;
+      if (_preparationVersion != originalVersion &&
+          result['preparation_version'] != _preparationVersion) {
+        return;
+      }
+      final next = {...workspace!};
+      for (final key in [
+        'count_limits',
+        'prepared_counts',
+        'preparation_version',
+        'preparation_complete',
+      ]) {
+        if (result.containsKey(key)) next[key] = result[key];
+      }
+      await _save(next);
+      _preparationComplete =
+          result['preparation_complete'] as bool? ?? _preparationComplete;
+      _preparationVersion =
+          result['preparation_version'] as String? ?? _preparationVersion;
+    }();
+    _comparisonTask = task;
+    try {
+      await task;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PT409' || e.code == '42501') {
+        fenced = true;
+        message = 'Ownership changed. Keep saved counts and contact Store.';
+        changed();
+      }
+      rethrow;
+    } finally {
+      _comparisonTask = null;
     }
   }
 
@@ -550,7 +644,7 @@ class VerificationController extends ChangeNotifier {
           'Connect and reopen this section to validate counted quantities.',
         );
       }
-      await _save({...workspace!, 'count_limits': response['count_limits']});
+      await _refreshComparison(response: response, duringSave: true);
     } on PostgrestException catch (e) {
       if (e.code == 'PT409' || e.code == '42501') {
         fenced = true;
@@ -568,6 +662,7 @@ class VerificationController extends ChangeNotifier {
   }
 
   Future<void> removeCount(String code) async {
+    if (_comparisonTask != null) await _comparisonTask;
     _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError(
@@ -586,6 +681,7 @@ class VerificationController extends ChangeNotifier {
   }
 
   Future<void> restartCounts() async {
+    if (_comparisonTask != null) await _comparisonTask;
     _requireCurrentCycle();
     if (busy || _savingCount || fenced || uncertain || claim == null) {
       throw StateError('Recover this scan before starting again.');
@@ -606,6 +702,7 @@ class VerificationController extends ChangeNotifier {
   }
 
   Future<void> synchronize({bool leave = false}) async {
+    if (_comparisonTask != null) await _comparisonTask;
     _requireCurrentCycle();
     if (!leave &&
         !uncertain &&
@@ -649,7 +746,13 @@ class VerificationController extends ChangeNotifier {
     } on PostgrestException catch (e) {
       if (e.code == 'PT422' && workspace?['pending'] != null) {
         // Definitive refusal: no receipt committed. Preserve counts for editing.
-        await _save({...workspace!, 'pending': null, 'count_limits': null});
+        await _save({
+          ...workspace!,
+          'pending': null,
+          'count_limits': null,
+          'prepared_counts': null,
+          'preparation_version': null,
+        });
         message = VerificationCountError.invalidQuantity;
         connected = true;
         throw const VerificationCountError();

@@ -24,6 +24,7 @@ class LargeCatalogGateway extends DesktopVerificationGateway {
           },
       ];
       result['count_limits'] = {for (var i = 1; i <= 4000; i++) 'P$i': i};
+      result['prepared_counts'] = {for (var i = 1; i <= 4000; i++) 'P$i': i};
     }
     return result;
   }

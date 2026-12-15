@@ -188,7 +188,7 @@ void main() {
       );
     await open(tester, repo);
     expect(find.byKey(const ValueKey('actual-picked-qty')), findsOneWidget);
-    expect(find.textContaining('No batch Qty is reserved.'), findsOneWidget);
+    expect(find.textContaining('No positive batch stock'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('actual-picked-qty')),
       '0',
@@ -213,7 +213,7 @@ void main() {
       await tester.tap(find.text('Update Qty'));
       await tester.pumpAndSettle();
       expect(repo.actions, isEmpty);
-      expect(find.textContaining('up to 3'), findsOneWidget);
+      expect(find.text('Enter the actual Qty from 0 up to 3.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -53,13 +53,15 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-    'web undercount has Review again only; inputs remain and only exact total saves',
+    'web undercount has Review again only; inputs remain and only the prepared total saves',
     (t) async {
       t.view.physicalSize = const Size(1280, 1000);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final g = DesktopVerificationGateway()..countLimit = 4;
+      final g = DesktopVerificationGateway()
+        ..countLimit = 4
+        ..preparedQty = 2;
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();
       await setup.acquire('HRT Center', 'General', 'Verifier');
@@ -81,7 +83,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
-      expect(find.text('Order quantity: 4 BOX'), findsOneWidget);
+      expect(find.textContaining('Order quantity:'), findsNothing);
+      expect(find.textContaining('Prepared quantity:'), findsNothing);
       expect(find.text('Your counted total: 3 BOX'), findsOneWidget);
       expect(c.quantity('P1'), 1);
       await t.tap(find.text('Review again'));
@@ -90,18 +93,18 @@ void main() {
       expect(t.widget<TextField>(qty).controller!.text, '2');
       expect(t.widget<TextField>(barcode).controller!.text, '0001');
       expect(t.widget<TextField>(qty).focusNode!.hasFocus, true);
-      await t.enterText(qty, '3');
+      await t.enterText(qty, '1');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
-      expect(c.quantity('P1'), 4);
-      expect(find.text('Quantity is below the order'), findsNothing);
+      expect(c.quantity('P1'), 2);
+      expect(find.text('Please check the quantity'), findsNothing);
       expect(t.widget<TextField>(barcode).focusNode!.hasFocus, true);
-      // Editing a saved total warns against the order, even if preparer Qty differs.
+      // Editing compares with the prepared total, without revealing it.
       await c.record(c.products.first, '0001', 0, replace: true);
       await t.enterText(barcode, '0001');
       await t.pump(const Duration(milliseconds: 250));
       await t.pumpAndSettle();
-      await t.enterText(qty, '2');
+      await t.enterText(qty, '1');
       await t.pumpAndSettle();
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
@@ -111,7 +114,7 @@ void main() {
       expect(c.quantity('P1'), 0);
       expect(g.calls.length, calls);
       expect(t.widget<TextField>(barcode).controller!.text, '0001');
-      expect(t.widget<TextField>(qty).controller!.text, '2');
+      expect(t.widget<TextField>(qty).controller!.text, '1');
       await t.pumpWidget(const SizedBox());
     },
   );

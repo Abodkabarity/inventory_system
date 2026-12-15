@@ -22,7 +22,7 @@ Future<bool> showVerificationShortCount(
             color: Color(0xffb66a06),
             size: 36,
           ),
-          title: const Text('Quantity is below the order'),
+          title: const Text('Please check the quantity'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -33,12 +33,10 @@ Future<bool> showVerificationShortCount(
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 16),
-                Text('Order quantity: ${qty(expected)} BOX'),
-                const SizedBox(height: 8),
                 Text('Your counted total: ${qty(total)} BOX'),
                 const SizedBox(height: 16),
                 const Text(
-                  'Please check the product and review the quantity again.',
+                  'This quantity does not match the prepared quantity. Please check the product and count again.',
                 ),
               ],
             ),

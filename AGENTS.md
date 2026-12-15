@@ -1,5 +1,62 @@
 # Project instructions
 
+## Scanner compares with actual preparation — 2026-12-15
+
+- User replaces the order-based warning with actual final uploaded preparation.
+  Order 2/prepared 1/scanned 1 saves. Both lower/higher totals warn with Review
+  again only; no Confirm bypass and no preparation/order Qty hint. Original order
+  ceiling remains a separate bound. Early scans stay provisional until full upload.
+- Validation-only prepared_counts/version comes from owned claim/heartbeat/limits;
+  coalesced directory version changes refresh metadata once, not per scan. Preserve
+  local counts and immutable pending payloads. Serialize metadata with saves/delete/
+  restart/sync, and retain ownership/cycle/replay guards. Old/offline differences
+  still require Store review and retain the existing export locks.
+- Installed migration 20261215075802 extends three private bodies and adds two
+  revoked private helpers. Exact readback preserved 459 other functions, 264
+  policies and 24 business fingerprints; no real business writes. No new
+  table/public signature/polling/grants. Full mobile 140,
+  Store 46 (one existing skip), final 10 mobile checks and disposable SQL passed;
+  scoped analysis clean. No real test prep/scan/export. User subsequently requested
+  scoped master publication of these changes and associated reservation fixes.
+  No APK/Release or deployment wait. Details and activation evidence:
+  docs/verification_prepared_comparison_20261215.md and outputs with that name.
+
+## Shared preparation claim lifecycle hotfix — 2026-12-15
+
+- User reported 23503 on shared_preparation_capacity_claim_id_fkey. The new FK
+  incorrectly treated rotating category_claims.claim_id as immutable. Migration
+  20261215073021 removes only that FK, preserving all plan evidence and line FK.
+  Do not cascade-update old plans into a new claim, delete them or reset branches.
+  Existing ownership guards and active-claim joins still fence the old snapshot.
+- Disposable reproduction passed old failure, rotation, deletion, immutable old
+  snapshot and no reassignment to the next claim. No runtime function changes,
+  new requests or APK/Release. Included in the requested scoped master push. See
+  docs/shared_claim_lifecycle_fix_20261215.md and local activation evidence in
+  outputs/shared_claim_fix_20261215/. Do not reapply an installed migration.
+
+## Nonexclusive positive-batch preparation — 2026-12-15
+
+- User explicitly permits preparing from positive ledger batches even when held
+  by another offline device; the other person records Not found if absent. This
+  overrides exclusive planned capacity, not the physical quantity/order ceiling.
+- Claim-scoped private shared_preparation_capacity stores missing planned capacity
+  separately. Download/reopen preserves other devices, real quantities, revisions
+  and receipts. Materialize only actual prepared extras during guarded sync.
+  Keep positive unreadable outcomes and all barcode/claim/cycle/approval guards.
+- Final export ignores unhandled reserved planning, including offline, without
+  revoking donor work. Confirmed/submitted work, retained differences and export
+  holds stay protected; actual shortages still roll back the whole file. Never
+  fabricate real stock or automatically write Not found for another branch.
+- Installed migration 20261215070409 adds one empty private RLS table/three revoked
+  helpers and changes five functions. Exact post-commit readback, 454 other
+  functions, 264 policies and 23 business fingerprints passed unchanged. No
+  production preparation/stock/scan/export writes, new public API, scan RPC,
+  polling or cron. User subsequently requested scoped master push, without
+  Release/APK or deployment wait. See
+  docs/shared_preparation_capacity_20261215.md and local outputs with that name
+  for final tests and activation receipt. Do not rerun an installed migration.
+
+
 ## Unreadable prepared Qty and missing verification scans — 2026-12-15
 
 - Save positive Barcode unreadable prepared Qty with its note, offline edits and

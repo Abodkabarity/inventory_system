@@ -166,15 +166,25 @@ class OfflineWorkspace {
         final code = next['item_code'] as String;
         final old = rows[code] as Map?;
         final incoming = (fresh['budgets'] as Map?)?[code] as Map?;
+        final sameSavedOutcome =
+            old != null &&
+            old['status'] == next['status'] &&
+            old['revision'] == next['revision'] &&
+            old['qty'] == next['qty'] &&
+            old['not_found'] == next['not_found'] &&
+            old['barcode_unreadable'] == next['barcode_unreadable'];
+        final untouched =
+            old != null &&
+            old['status'] == 'reserved' &&
+            next['status'] == 'reserved' &&
+            next['handled_at'] == null &&
+            next['not_found'] != true &&
+            next['barcode_unreadable'] != true;
         if (old == null ||
             incoming == null ||
             old['id'] != next['id'] ||
-            old['status'] != 'reserved' ||
-            next['status'] != 'reserved' ||
+            (!untouched && !sameSavedOutcome) ||
             old['expected_qty'] != next['expected_qty'] ||
-            next['handled_at'] != null ||
-            next['not_found'] == true ||
-            next['barcode_unreadable'] == true ||
             (incoming['qty'] as num) < budget(code).qty ||
             (dirty.containsKey(code) && old['revision'] != next['revision'])) {
           continue;

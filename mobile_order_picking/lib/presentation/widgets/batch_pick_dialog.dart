@@ -246,8 +246,12 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
     final line = data.line;
     final reserved = line?.status == 'reserved';
     final editing = _canEdit(line);
+    final capacity = widget.maxOfflineQty ?? line?.qty ?? 0;
     final amount = num.tryParse(qty.text.trim());
     var allocations = line?.allocations ?? const <BatchAllocation>[];
+    if (reserved && widget.batchBudget != null) {
+      allocations = widget.batchBudget!;
+    }
     if ((reserved || editing) && amount == 0) allocations = const [];
     if (widget.batchBudget != null &&
         (reserved || editing) &&
@@ -393,11 +397,11 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
                           ),
                         ),
                       ],
-                      if (line?.status == 'reserved' && line!.qty == 0)
+                      if (reserved && capacity == 0)
                         const Padding(
                           padding: EdgeInsets.only(top: 12),
                           child: Text(
-                            'No batch Qty is reserved. Enter 0 to mark this item Not found.',
+                            'No positive batch stock was found in the downloaded report. Check with Store before continuing.',
                             style: TextStyle(
                               color: Colors.deepOrange,
                               fontWeight: FontWeight.w700,
@@ -405,11 +409,11 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
                           ),
                         ),
                       if (reserved || editing) ...[
-                        if (!editing && line!.qty < line.expectedQty)
+                        if (!editing && capacity < line!.expectedQty)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: Text(
-                              'Available to prepare: ${line.qty} · Short Qty ${line.expectedQty - line.qty}',
+                              'Planned Qty: $capacity · Short Qty ${line.expectedQty - capacity}',
                               style: const TextStyle(
                                 color: Colors.deepOrange,
                                 fontWeight: FontWeight.w800,
@@ -458,7 +462,7 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
                           ),
                         Text(
                           widget.maxOfflineQty != null
-                              ? 'Saved on this device. Enter the total within the downloaded reservation: ${widget.maxOfflineQty}. Upload requires internet.'
+                              ? 'Enter only the quantity you find and prepare, up to ${widget.maxOfflineQty}. Saved on this device; internet is needed to upload.'
                               : editing
                               ? 'Enter the new TOTAL, including the previous Qty. Extra units are reserved when you save.'
                               : 'Enter the actual total. Unused reserved Qty stays with this branch.',

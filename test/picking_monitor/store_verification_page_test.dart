@@ -14,6 +14,16 @@ class DesktopVerificationGateway implements VerificationGateway {
   bool offline = false;
   bool preparationComplete = true;
   num countLimit = 100;
+  num? preparedQty;
+  String get preparationVersion =>
+      'ref:${preparedQty ?? countLimit}:$preparationComplete';
+  Map<String, dynamic> get comparison => {
+    'preparation_complete': preparationComplete,
+    'preparation_version': preparationVersion,
+    'prepared_counts': preparationComplete
+        ? {for (var i = 1; i <= 5; i++) 'P$i': preparedQty ?? countLimit}
+        : null,
+  };
   @override
   Stream<void> watch(String date) => const Stream.empty();
   @override
@@ -31,6 +41,7 @@ class DesktopVerificationGateway implements VerificationGateway {
                 'category': 'General',
                 'ready': true,
                 'preparation_complete': preparationComplete,
+                'preparation_version': preparationVersion,
                 'phase': 'available',
                 'verifier': '',
               },
@@ -67,6 +78,11 @@ class DesktopVerificationGateway implements VerificationGateway {
         ],
       };
     }
+    if (p['p_action'] == 'limits')
+      return {
+        'count_limits': {'P1': countLimit},
+        ...comparison,
+      };
     if (p['p_action'] == 'claim') {
       return {
         'branch': 'HRT Center',
@@ -74,7 +90,7 @@ class DesktopVerificationGateway implements VerificationGateway {
         'category': 'General',
         'verifier': p['p_verifier'],
         'claim_id': 'test-claim',
-        'preparation_complete': preparationComplete,
+        ...comparison,
         'generation': 1,
         'revision': 1,
         'phase': 'working',
@@ -89,11 +105,7 @@ class DesktopVerificationGateway implements VerificationGateway {
         ],
       };
     }
-    return {
-      'received': true,
-      'phase': 'completed',
-      'preparation_complete': preparationComplete,
-    };
+    return {'received': true, 'phase': 'completed', ...comparison};
   }
 }
 

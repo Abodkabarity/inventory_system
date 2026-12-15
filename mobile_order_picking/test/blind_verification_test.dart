@@ -17,6 +17,16 @@ class Gateway implements VerificationGateway {
   bool rejectEarlyFinish = false;
   bool rejectCount = false, includeLimits = true;
   num countLimit = 100;
+  num? preparedQty;
+  String get preparationVersion =>
+      'ref:${preparedQty ?? countLimit}:$preparationComplete';
+  Map<String, dynamic> get comparison => {
+    'preparation_complete': preparationComplete,
+    'preparation_version': preparationVersion,
+    'prepared_counts': preparationComplete
+        ? {for (var i = 1; i <= 5; i++) 'P$i': preparedQty ?? countLimit}
+        : null,
+  };
   List<Map<String, dynamic>> savedCounts = [];
   List<Map<String, dynamic>> branches = [];
   final calls = <Map<String, dynamic>>[];
@@ -39,6 +49,7 @@ class Gateway implements VerificationGateway {
     if (params['p_action'] == 'limits') {
       return {
         'count_limits': {for (var i = 1; i <= 5; i++) 'P$i': countLimit},
+        ...comparison,
       };
     }
     if (rejectCount && ['finish', 'leave'].contains(params['p_action'])) {
@@ -61,7 +72,7 @@ class Gateway implements VerificationGateway {
         'verifier': params['p_verifier'],
         'phase': 'working',
         'claim_id': 'claim-a',
-        'preparation_complete': preparationComplete,
+        ...comparison,
         'generation': 1,
         'revision': 1,
         if (includeLimits)
@@ -92,7 +103,7 @@ class Gateway implements VerificationGateway {
     }
     return {
       'received': true,
-      'preparation_complete': preparationComplete,
+      ...comparison,
       'phase': params['p_action'] == 'finish' ? 'completed' : 'working',
     };
   }
