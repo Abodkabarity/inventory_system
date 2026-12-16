@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:daily_order/data/datasources/remote/inventory_remote_ds.dart';
 import 'package:daily_order/data/datasources/remote/order_submission_remote_ds.dart';
 import 'package:daily_order/domain/entities/order_submission_snapshot.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +99,57 @@ Map<String, dynamic> receipt(Map<String, dynamic> params, int count) => {
 };
 
 void main() {
+  test(
+    'Inventory sends the verified draft token and safely recovers a lost reply',
+    () async {
+      final store = MemoryPending();
+      final requests = <Map<String, dynamic>>[];
+      final paths = <String>[];
+      final server = client((request) async {
+        final path = request.url.pathSegments.last;
+        paths.add(path);
+        if (path == 'get_order_submission_drafts') {
+          return response(
+            requests.length > 1
+                ? snapshotJson([], status: 'submitted')
+                : snapshotJson([saved(1), saved(2, qty: 4)]),
+          );
+        }
+        expect(path, 'submit_order_saved_drafts');
+        final params = Map<String, dynamic>.from(
+          jsonDecode(request.body) as Map,
+        );
+        requests.add(params);
+        expect(params['p_branch'], 'Alpha');
+        expect(params['p_run_date'], '2026-12-11');
+        expect(params['p_review_token'], 'verified-token');
+        if (requests.length == 1) throw TimeoutException('Lost reply');
+        return response(receipt(params, 2));
+      });
+      final ds = InventoryRemoteDs(
+        server,
+        orderSubmission: OrderSubmissionRemoteDs(
+          server,
+          pending: store,
+          actorId: () => 'inventory-a',
+        ),
+      );
+      Future<void> send() =>
+          ds.submitBranchOrder(runDate: '2026-12-11', branch: 'Alpha');
+      await expectLater(send(), throwsA(isA<TimeoutException>()));
+      expect(store.values, hasLength(1));
+      await send();
+      expect(requests[1], requests[0]);
+      expect(paths, [
+        'get_order_submission_drafts',
+        'submit_order_saved_drafts',
+        'submit_order_saved_drafts',
+        'get_order_submission_drafts',
+      ]);
+      expect(store.values, isEmpty);
+    },
+  );
+
   test(
     '42P01 retry keeps the original saved request after server repair',
     () async {

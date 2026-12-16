@@ -198,6 +198,50 @@ def main():
   assert result['applied_count']==4001;c.execute('reset role')
   assert c.execute(f"select count(*) from {SOURCE}.order_edits where branch_name='BULK' and new_qty=0").fetchone()[0]==4001
   ok('4001 saved edits reviewed and applied completely under API 8-second timeout')
+  # Exercise the Inventory button using the same transaction and real trigger chain.
+  inventory_migration=next((ROOT/'supabase/migrations').glob('*_inventory_submit_saved_drafts.sql'))
+  c.execute(inventory_migration.read_text(encoding='utf-8').replace('order_submission_private',PRIVATE).replace('public.',SOURCE+'.').replace("notify pgrst,'reload schema';",'-- Isolated test: no schema reload.'))
+  assert_isolated(c,SOURCE)
+  inventory, scanner, inactive = (str(uuid.uuid4()) for _ in range(3))
+  c.execute(f"insert into {SOURCE}.app_users values(%s,true,'inventory',null),(%s,true,'store_scanner',null),(%s,false,'inventory',null)",(inventory,scanner,inactive))
+  fixture(c,'INVENTORY');fixture(c,'UNTOUCHED');fixture(c,'NO_DRAFTS')
+  draft(c,'INVENTORY',apply=True);draft(c,'INVENTORY','MORE',new=4)
+  draft(c,'UNTOUCHED',new=5)
+  before=digest(c)
+  for account in (ACTOR,scanner,inactive):
+   auth(c,account)
+   error(lambda:snapshot(c,'INVENTORY'),'42501')
+   error(lambda:submit(c,{'review_token':'forbidden'},'INVENTORY'),'42501')
+   c.execute('reset role')
+  auth(c,inventory);review=snapshot(c,'INVENTORY');assert review['draft_count']==2
+  error(lambda:c.execute(f"select {SOURCE}.reset_order_submission_drafts(%s,%s,%s,array['ZERO'])",(DAY,'INVENTORY',review['review_token'])),'42501')
+  error(lambda:submit(c,{'review_token':'stale'},'INVENTORY'),'PT409')
+  c.execute('reset role');assert digest(c)==before
+  ok('Inventory review restricted to active authorized accounts; Reset and stale reviews remain fenced')
+  auth(c,inventory);receipt=submit(c,review,'INVENTORY');c.execute('reset role')
+  assert receipt['applied_count']==2
+  assert c.execute(f"select item_code,total_final_reorder_today from {SOURCE}.daily_order where branch='INVENTORY' order by item_code").fetchall()==[('MORE',4),('ZERO',0)]
+  assert c.execute(f"select submitted_by::text from {SOURCE}.order_submissions where branch_name='INVENTORY'").fetchone()[0]==inventory
+  assert c.execute(f"select max_adjustment_30d from {SOURCE}.max_adj where branch_name='INVENTORY' and item_code='ZERO'").fetchone()[0]==0
+  assert c.execute(f"select count(*) from {SOURCE}.order_edits_draft where branch_name='INVENTORY' and status='submitted'").fetchone()[0]==2
+  assert c.execute(f"select item_code,qty from {SOURCE}.product_movement_history where branch='INVENTORY'").fetchall()==[('MORE',4)]
+  after=digest(c)
+  for field,branch_field in [('edits','branch_name'),('source','branch'),('submissions','branch_name'),('max','branch_name'),('drafts','branch_name'),('movements','branch'),('monitor','branch'),('completion','branch'),('signals','branch')]:
+   assert [r for r in before[field] or [] if r[branch_field]!='INVENTORY']==[r for r in after[field] or [] if r[branch_field]!='INVENTORY'],field
+  auth(c,inventory);assert submit(c,review,'INVENTORY',receipt['request_id'])==receipt
+  c.execute('reset role');assert digest(c)==after
+  ok('Inventory applies saved positive/zero/Max edits atomically, preserves other branches and replays exactly')
+  auth(c,inventory)
+  no_drafts=submit(c,branch='NO_DRAFTS')
+  assert no_drafts['applied_count']==0
+  c.execute('reset role')
+  ok('Inventory submits an ordinary branch with zero drafts')
+  # The assigned branch still uses the same RPC after the Inventory changes.
+  c.execute(f"update {SOURCE}.app_users set branch_name='UNTOUCHED' where user_id=%s",(ACTOR,))
+  auth(c)
+  assert submit(c,branch='UNTOUCHED')['applied_count']==1
+  c.execute('reset role')
+  ok('Assigned branch path still applies its own drafts after Inventory activation')
   (OUT/'sql_test_results.json').write_text(json.dumps({'checks':checks,'count':len(checks),'bulk_4001_seconds':bulk_seconds,'schemas':[SOURCE,PRIVATE,mobile],'actual_trigger_bodies':trigger_evidence,'production_business_writes':0},indent=2),encoding='utf-8')
  finally:
   c.execute('reset role');c.execute(f'drop schema if exists {PRIVATE} cascade;drop schema if exists {SOURCE}_mobile cascade;drop schema if exists {SOURCE} cascade')

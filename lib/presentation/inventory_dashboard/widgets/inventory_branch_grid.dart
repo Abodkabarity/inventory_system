@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:daily_order/core/utils/store_branch_identity_registry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../bloc/inventory_bloc.dart';
@@ -901,6 +904,7 @@ class _SubmitBranchDialog extends StatefulWidget {
 
 class _SubmitBranchDialogState extends State<_SubmitBranchDialog> {
   bool _submitting = false;
+  String? _actionError;
 
   bool get _alreadySubmitted => widget.isSubmitted;
 
@@ -910,108 +914,69 @@ class _SubmitBranchDialogState extends State<_SubmitBranchDialog> {
         : const Color(0xFF10B981);
   }
 
-  Future<void> _waitForBranchAction(InventoryBloc bloc) {
-    return bloc.stream.firstWhere((state) {
-      return !state.isBulkLoading &&
-          (state.bulkMessage ?? '').contains(widget.branch);
-    });
-  }
-
   Future<void> _executeAction() async {
-    if (_submitting) {
-      return;
-    }
+    if (_submitting) return;
 
     setState(() {
       _submitting = true;
+      _actionError = null;
     });
 
     final bloc = context.read<InventoryBloc>();
     final messenger = ScaffoldMessenger.of(context);
-
+    final completion = Completer<void>();
     try {
       if (_alreadySubmitted) {
-        bloc.add(DeleteBranchSubmissionFromInventory(widget.branch));
+        bloc.add(
+          DeleteBranchSubmissionFromInventory(
+            widget.branch,
+            widget.runDate,
+            completion,
+          ),
+        );
       } else {
-        bloc.add(SubmitBranchFromInventory(widget.branch));
+        bloc.add(
+          SubmitBranchFromInventory(widget.branch, widget.runDate, completion),
+        );
       }
-
-      await _waitForBranchAction(bloc);
-
-      if (!mounted) {
-        return;
-      }
-
-      final result = bloc.state;
-      final success = result.bulkSuccess == true;
-
-      final fallbackMessage = success
-          ? _alreadySubmitted
-                ? 'The branch submission was reopened successfully.'
-                : 'The branch order was submitted successfully.'
-          : _alreadySubmitted
-          ? 'The branch submission could not be reopened.'
-          : 'The branch order could not be submitted.';
-
-      final responseMessage = (result.bulkMessage ?? '').trim();
+      await completion.future;
+      if (!mounted) return;
 
       Navigator.of(context).pop();
-
       messenger.showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          elevation: 0,
-          backgroundColor: success
-              ? const Color(0xFF059669)
-              : const Color(0xFFDC2626),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-          margin: const EdgeInsets.all(18),
-          content: Row(
-            children: [
-              Icon(
-                success
-                    ? Icons.check_circle_rounded
-                    : Icons.error_outline_rounded,
-                color: Colors.white,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  responseMessage.isNotEmpty
-                      ? responseMessage
-                      : fallbackMessage,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
+          backgroundColor: const Color(0xFF059669),
+          content: Text(
+            _alreadySubmitted
+                ? '${widget.branch} submission reopened successfully.'
+                : '${widget.branch} submitted successfully.',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       );
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
+    } catch (error) {
+      if (!mounted) return;
 
       setState(() {
         _submitting = false;
-      });
-
-      messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFDC2626),
-          content: Text(
+        _actionError = switch (error) {
+          PostgrestException(:final message) => message,
+          StateError(:final message) => message.toString(),
+          FormatException(:final message) => message,
+          TimeoutException() =>
             _alreadySubmitted
-                ? 'An error occurred while reopening the submission.'
-                : 'An error occurred while submitting the order.',
-          ),
-        ),
-      );
+                ? 'The server response timed out. Refresh to check the submission status.'
+                : 'The server response timed out. Retry to check the same submission.',
+          _ =>
+            _alreadySubmitted
+                ? 'Could not check the submission. Refresh and retry.'
+                : 'Could not confirm the submission. Retry to check its saved result.',
+        };
+      });
     }
   }
 
@@ -1149,6 +1114,24 @@ class _SubmitBranchDialogState extends State<_SubmitBranchDialog> {
                           ],
                         ),
                       ),
+                      if (_actionError case final error?) ...[
+                        const SizedBox(height: 12),
+                        Semantics(
+                          liveRegion: true,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 100),
+                            child: SingleChildScrollView(
+                              child: Text(
+                                error,
+                                style: const TextStyle(
+                                  color: Color(0xFFB91C1C),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       Row(
                         children: [
@@ -1187,6 +1170,7 @@ class _SubmitBranchDialogState extends State<_SubmitBranchDialog> {
                                 elevation: 0,
                                 backgroundColor: _actionColor,
                                 foregroundColor: Colors.white,
+                                disabledForegroundColor: Colors.white,
                                 disabledBackgroundColor: _actionColor
                                     .withValues(alpha: 0.65),
                                 padding: const EdgeInsets.symmetric(

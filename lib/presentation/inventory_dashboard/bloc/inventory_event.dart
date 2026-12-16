@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 
 import '../../../domain/entities/branch_setting.dart';
@@ -29,20 +31,28 @@ class SelectBranch extends InventoryEvent {
 
 class SubmitBranchFromInventory extends InventoryEvent {
   final String branch;
+  final String runDate;
+  final Completer<void> completion;
 
-  SubmitBranchFromInventory(this.branch);
+  SubmitBranchFromInventory(this.branch, this.runDate, this.completion);
 
   @override
-  List<Object?> get props => [branch];
+  List<Object?> get props => [branch, runDate, completion];
 }
 
 class DeleteBranchSubmissionFromInventory extends InventoryEvent {
   final String branch;
+  final String runDate;
+  final Completer<void> completion;
 
-  DeleteBranchSubmissionFromInventory(this.branch);
+  DeleteBranchSubmissionFromInventory(
+    this.branch,
+    this.runDate,
+    this.completion,
+  );
 
   @override
-  List<Object?> get props => [branch];
+  List<Object?> get props => [branch, runDate, completion];
 }
 
 class ApproveInventoryRequest extends InventoryEvent {

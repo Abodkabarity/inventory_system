@@ -9,11 +9,20 @@ import '../../../domain/entities/daily_order_row.dart';
 import '../../../core/utils/purchase_shortage_report.dart';
 import '../../../core/utils/max_adj_search.dart';
 import 'inventory_daily_order_query.dart';
+import 'order_submission_remote_ds.dart';
 
 class InventoryRemoteDs {
   final SupabaseClient client;
 
-  InventoryRemoteDs(this.client);
+  final OrderSubmissionRemoteDs _orderSubmission;
+
+  InventoryRemoteDs(this.client, {OrderSubmissionRemoteDs? orderSubmission})
+    : _orderSubmission =
+          orderSubmission ??
+          OrderSubmissionRemoteDs(
+            client,
+            requestTimeout: const Duration(seconds: 20),
+          );
 
   static const String _additionalRequestColumns = '''
         id,
@@ -104,23 +113,13 @@ class InventoryRemoteDs {
     required String runDate,
     required String branch,
   }) async {
-    final branchRow = await client
-        .from('branches')
-        .select('zone')
-        .eq('branch_name', branch)
-        .maybeSingle();
-
-    final zone = (branchRow?['zone'] ?? '').toString();
-    final now = DateTime.now().toIso8601String();
-
-    await client.from('order_submissions').upsert({
-      'run_date': runDate,
-      'zone': zone,
-      'branch_name': branch,
-      'status': 'submitted',
-      'submitted_at': now,
-      'updated_at': now,
-    }, onConflict: 'run_date,branch_name');
+    final snapshot = await _orderSubmission.prepare(
+      runDate: runDate,
+      branch: branch,
+    );
+    if (snapshot.status != 'submitted') {
+      await _orderSubmission.submit(snapshot);
+    }
   }
 
   Future<void> deleteBranchSubmission({
@@ -131,7 +130,8 @@ class InventoryRemoteDs {
         .from('order_submissions')
         .delete()
         .eq('run_date', runDate)
-        .eq('branch_name', branch);
+        .eq('branch_name', branch)
+        .timeout(const Duration(seconds: 20));
   }
 
   Future<List<BranchSetting>> fetchBranchSettings() async {

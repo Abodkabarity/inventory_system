@@ -38,11 +38,13 @@ class OrderSubmissionRemoteDs {
   final SupabaseClient client;
   final OrderSubmissionPendingStore pending;
   final String? Function() actorId;
+  final Duration? requestTimeout;
 
   OrderSubmissionRemoteDs(
     this.client, {
     OrderSubmissionPendingStore? pending,
     String? Function()? actorId,
+    this.requestTimeout,
   }) : pending = pending ?? _PreferencesStore(),
        actorId = actorId ?? (() => client.auth.currentUser?.id);
 
@@ -52,13 +54,19 @@ class OrderSubmissionRemoteDs {
     return 'order_submit_v1:${Uri.encodeComponent(actor)}:$date:${Uri.encodeComponent(branch)}';
   }
 
+  Future<dynamic> _rpc(String name, Map<String, dynamic> params) async {
+    final request = client.rpc(name, params: params);
+    final timeout = requestTimeout;
+    return timeout == null ? await request : await request.timeout(timeout);
+  }
+
   bool _definitive(PostgrestException error) =>
       error.code == 'PT409' || error.code == '22023';
 
   Future<void> _send(String key, Map<String, dynamic> intent) async {
     final params = Map<String, dynamic>.from(intent['params'] as Map);
     try {
-      final raw = await client.rpc('submit_order_saved_drafts', params: params);
+      final raw = await _rpc('submit_order_saved_drafts', params);
       final result = Map<String, dynamic>.from(raw as Map);
       if (result['request_id'] != params['p_request_id'] ||
           result['run_date'] != params['p_run_date'] ||
@@ -85,10 +93,10 @@ class OrderSubmissionRemoteDs {
     if (frozen != null) {
       await _send(key, Map<String, dynamic>.from(jsonDecode(frozen) as Map));
     }
-    final raw = await client.rpc(
-      'get_order_submission_drafts',
-      params: {'p_run_date': runDate, 'p_branch': branch},
-    );
+    final raw = await _rpc('get_order_submission_drafts', {
+      'p_run_date': runDate,
+      'p_branch': branch,
+    });
     return OrderSubmissionSnapshot.fromMap(
       Map<String, dynamic>.from(raw as Map),
       runDate: runDate,
