@@ -6,6 +6,7 @@ import 'package:daily_order/domain/entities/branch_near_expiry.dart';
 import 'package:daily_order/core/utils/stock_excel_report.dart';
 import 'package:daily_order/presentation/branch_near_expiry/branch_expiry_count_page.dart';
 import 'package:daily_order/presentation/branch_near_expiry/branch_expiry_entry_editor.dart';
+import 'package:daily_order/presentation/branch_near_expiry/other_expiry_month_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,7 +70,7 @@ void main() {
     },
   );
   testWidgets(
-    'scanner offers only the original expiry window rather than an open calendar',
+    'scanner keeps the original expiry window with Others as the last option',
     (tester) async {
       final repo = repository([]);
       await openCount(tester, repo);
@@ -78,7 +79,9 @@ void main() {
       );
       expect(expiry.items!.map((item) => item.value), [
         for (var month = 1; month <= 8; month++) DateTime(2027, month),
+        otherExpiryMonthOption,
       ]);
+      expect((expiry.items!.last.child as Text).data, 'Others…');
       expect(tester.takeException(), isNull);
     },
   );

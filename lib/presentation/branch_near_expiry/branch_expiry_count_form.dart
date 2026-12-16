@@ -9,6 +9,7 @@ import 'branch_expiry_camera_stub.dart'
 import 'branch_expiry_style.dart';
 import 'branch_expiry_count_ui.dart';
 import 'branch_expiry_catalog_loading.dart';
+import 'other_expiry_month_picker.dart';
 
 class BranchExpiryCountForm extends StatefulWidget {
   final BranchNearExpiryRepository repository;
@@ -57,6 +58,7 @@ class _BranchExpiryCountFormState extends State<BranchExpiryCountForm> {
       _saving = false,
       _confirming = false;
   DateTime? _expiry;
+  int _expiryFieldVersion = 0;
   int _highlight = 0;
   bool get _enabled =>
       !_saving && !_confirming && !_loading && !widget.readOnly;
@@ -68,11 +70,47 @@ class _BranchExpiryCountFormState extends State<BranchExpiryCountForm> {
       widget.projectId != null &&
       _unit != null &&
       _expiry != null &&
-      widget.allowedExpiryMonths.contains(_expiry) &&
+      (widget.allowedExpiryMonths.contains(_expiry) ||
+          isSupportedOtherExpiryMonth(_expiry!)) &&
       _count != null &&
       _count!.isFinite &&
       _count! > 0;
   String? _matchedQuery;
+  Future<void> _chooseExpiry(DateTime? value) async {
+    if (!_enabled || value == null) return;
+    if (value != otherExpiryMonthOption) {
+      setState(() => _expiry = value);
+      return;
+    }
+    final project = widget.projectId;
+    setState(() => _confirming = true);
+    widget.onSaving(true);
+    DateTime? picked;
+    try {
+      picked = await pickOtherExpiryMonth(
+        context,
+        initial:
+            _expiry ?? widget.allowedExpiryMonths.firstOrNull ?? DateTime.now(),
+        primary: CountUi.accent,
+      );
+    } finally {
+      if (mounted) {
+        widget.onSaving(false);
+        setState(() {
+          _confirming = false;
+          // Reset FormField's internal menu-action value, including on Cancel.
+          _expiryFieldVersion++;
+        });
+      }
+    }
+    if (mounted &&
+        picked != null &&
+        widget.projectId == project &&
+        !widget.readOnly) {
+      setState(() => _expiry = picked);
+    }
+  }
+
   List<BranchExpiryProduct> _matchedProducts = [];
   List<BranchExpiryProduct> get _matches {
     if (_matchedQuery != _query) {
@@ -327,7 +365,8 @@ class _BranchExpiryCountFormState extends State<BranchExpiryCountForm> {
         _name.text != _selected!.name ||
         _unit == null ||
         _expiry == null ||
-        !widget.allowedExpiryMonths.contains(_expiry) ||
+        (!widget.allowedExpiryMonths.contains(_expiry) &&
+            !isSupportedOtherExpiryMonth(_expiry!)) ||
         qty == null ||
         !qty.isFinite ||
         qty <= 0) {
@@ -847,8 +886,8 @@ class _BranchExpiryCountFormState extends State<BranchExpiryCountForm> {
           ),
           const SizedBox(height: 18),
           DropdownButtonFormField<DateTime>(
-            key: ValueKey('expiry-month:$_expiry'),
-            initialValue: months.contains(_expiry) ? _expiry : null,
+            key: ValueKey('expiry-month:$_expiry:$_expiryFieldVersion'),
+            initialValue: _expiry,
             isExpanded: true,
             menuMaxHeight: 300,
             style: const TextStyle(
@@ -867,17 +906,23 @@ class _BranchExpiryCountFormState extends State<BranchExpiryCountForm> {
                 size: 20,
               ),
             ),
-            items: months
-                .map(
-                  (m) => DropdownMenuItem(
-                    value: m,
-                    child: Text(DateFormat('MM/yyyy').format(m)),
+            items:
+                <DateTime>{...months, ?_expiry}
+                    .toList()
+                    .map(
+                      (m) => DropdownMenuItem(
+                        value: m,
+                        child: Text(DateFormat('MM/yyyy').format(m)),
+                      ),
+                    )
+                    .toList()
+                  ..add(
+                    DropdownMenuItem(
+                      value: otherExpiryMonthOption,
+                      child: const Text('Others…'),
+                    ),
                   ),
-                )
-                .toList(),
-            onChanged: _enabled
-                ? (value) => setState(() => _expiry = value)
-                : null,
+            onChanged: _enabled ? _chooseExpiry : null,
           ),
           const SizedBox(height: 20),
           FilledButton.icon(

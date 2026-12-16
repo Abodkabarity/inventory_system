@@ -1,5 +1,19 @@
 # Project instructions
 
+## Near Expiry Others publication — 2026-12-16
+
+- User authorized publishing Others… and separately requested an APG Scanner
+  Release. This commit contains only the web expiry-choice exception, its
+  focused tests and documentation. Keep the eight normal months/project dates,
+  month/year-only picker, Cancel preservation and supported 1900–9999 values.
+- Exact isolated web checkout based on master 561b77f passed 123 tests with two
+  existing skips and scoped analysis. Preserve all published unrelated features,
+  workflows, backend guards and original shared index. No schema/business writes.
+- APG Scanner release is built separately in its repository; never substitute
+  mobile_order_picking, publish signing/configuration files or put APKs in Git.
+  Details: docs/near_expiry_other_month_20261214.md.
+
+
 ## Scanner compares with actual preparation — 2026-12-15
 
 - User replaces the order-based warning with actual final uploaded preparation.

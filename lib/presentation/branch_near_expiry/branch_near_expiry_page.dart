@@ -20,6 +20,7 @@ import 'branch_expiry_order_return_button.dart';
 import 'branch_expiry_catalog_loading.dart';
 import 'branch_expiry_confirmation_review.dart';
 import 'branch_expiry_project_picker.dart';
+import 'other_expiry_month_picker.dart';
 import '../../domain/entities/branch_expiry_duplicate_draft.dart';
 
 class BranchNearExpiryPage extends StatefulWidget {
@@ -282,7 +283,8 @@ class _BranchNearExpiryPageState extends State<BranchNearExpiryPage> {
       final expiry = DateTime.tryParse('${change['expiry_date']}');
       if (project != null &&
           expiry != null &&
-          !policy.allows(project, expiry)) {
+          !policy.allows(project, expiry) &&
+          !isSupportedOtherExpiryMonth(expiry)) {
         return '${action == 'import_excel' ? 'Excel row ${change['excel_row']}: ' : ''}${policy.guidance}';
       }
     }

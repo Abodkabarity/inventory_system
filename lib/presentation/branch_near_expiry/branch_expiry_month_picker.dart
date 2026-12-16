@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'branch_expiry_style.dart';
+import 'other_expiry_month_picker.dart';
 
 Future<DateTime?> pickExpiryMonth(
   BuildContext context, {
@@ -49,10 +50,18 @@ class _BranchExpiryMonthPickerState extends State<BranchExpiryMonthPicker> {
   late int _year = widget.selected.year;
 
   @override
+  void didUpdateWidget(covariant BranchExpiryMonthPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) _year = widget.selected.year;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final enabled = widget.onSelected != null;
-    final years = widget.allowedMonths.map((m) => m.year).toSet().toList()
-      ..sort();
+    final years = {
+      ...widget.allowedMonths.map((m) => m.year),
+      widget.selected.year,
+    }.toList()..sort();
     final previous = years.where((y) => y < _year).lastOrNull;
     final next = years.where((y) => y > _year).firstOrNull;
     return Column(
@@ -100,6 +109,24 @@ class _BranchExpiryMonthPickerState extends State<BranchExpiryMonthPicker> {
               ],
             ],
           ),
+        TextButton.icon(
+          key: const ValueKey('expiry-picker-others'),
+          onPressed: !enabled
+              ? null
+              : () async {
+                  final callback = widget.onSelected;
+                  final date = await pickOtherExpiryMonth(
+                    context,
+                    initial: widget.selected,
+                    primary: ExpiryStyle.primary,
+                  );
+                  if (mounted && date != null && widget.onSelected != null) {
+                    callback?.call(date);
+                  }
+                },
+          icon: const Icon(Icons.calendar_month_outlined),
+          label: const Text('Others…'),
+        ),
       ],
     );
   }
@@ -113,7 +140,10 @@ class _BranchExpiryMonthPickerState extends State<BranchExpiryMonthPicker> {
       child: OutlinedButton(
         key: ValueKey('expiry-picker-month-$month'),
         onPressed:
-            widget.onSelected == null || !widget.allowedMonths.contains(date)
+            widget.onSelected == null ||
+                (!widget.allowedMonths.contains(date) &&
+                    date !=
+                        DateTime(widget.selected.year, widget.selected.month))
             ? null
             : () => widget.onSelected!(date),
         style: OutlinedButton.styleFrom(
