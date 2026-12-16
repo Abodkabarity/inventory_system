@@ -25,14 +25,22 @@ const pickingPalette = DashboardPalette(
 );
 String preparationLabel(PreparationStatus s) => switch (s) {
   PreparationStatus.completed => 'Completed',
-  PreparationStatus.partial => 'Partial complete',
-  PreparationStatus.working => 'In progress',
+  PreparationStatus.waitingForScan => 'Waiting for scanning',
+  PreparationStatus.scanning => 'Scanning in progress',
+  PreparationStatus.reviewRequired => 'Review required',
+  PreparationStatus.finished => 'Completed & Exported',
+  PreparationStatus.partial => 'Partial preparation',
+  PreparationStatus.working => 'Preparing',
   PreparationStatus.paused => 'Paused',
   PreparationStatus.openedOnly => 'Opened only',
   PreparationStatus.notStarted => 'Not started',
 };
 Color preparationColor(PreparationStatus s) => switch (s) {
   PreparationStatus.completed => const Color(0xff218354),
+  PreparationStatus.waitingForScan => const Color(0xffb77712),
+  PreparationStatus.scanning => const Color(0xff7354bd),
+  PreparationStatus.reviewRequired => const Color(0xffb45309),
+  PreparationStatus.finished => const Color(0xff60798c),
   PreparationStatus.partial => const Color(0xffb77712),
   PreparationStatus.working => const Color(0xff286ed1),
   PreparationStatus.paused => const Color(0xff697587),
@@ -329,9 +337,10 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                 )
                 .toList();
             final rows = [
-              ...filtered.where((b) => b.scanningCompleted),
+              ...filtered.where((b) => !b.finished && b.scanningCompleted),
               ...filtered.where(
                 (b) =>
+                    !b.finished &&
                     !b.scanningCompleted &&
                     b.nonempty.any(
                       (s) =>
@@ -340,12 +349,14 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
               ),
               ...filtered.where(
                 (b) =>
+                    !b.finished &&
                     !b.scanningCompleted &&
                     !b.nonempty.any(
                       (s) =>
                           s.completed && s.verification['phase'] == 'completed',
                     ),
               ),
+              ...filtered.where((b) => b.finished),
             ];
             return CustomScrollView(
               slivers: [
@@ -441,6 +452,10 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                   <PreparationStatus?>[
                                     null,
                                     PreparationStatus.completed,
+                                    PreparationStatus.waitingForScan,
+                                    PreparationStatus.scanning,
+                                    PreparationStatus.reviewRequired,
+                                    PreparationStatus.finished,
                                     PreparationStatus.partial,
                                     PreparationStatus.working,
                                     PreparationStatus.notStarted,
@@ -470,20 +485,22 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                               : controller.branches
                                                     .where((b) => b.status == s)
                                                     .length,
-                                          icon: s == null
-                                              ? Icons.storefront_outlined
-                                              : s == PreparationStatus.completed
-                                              ? Icons.task_alt
-                                              : s == PreparationStatus.partial
-                                              ? Icons.pie_chart_outline
-                                              : s == PreparationStatus.working
-                                              ? Icons.inventory_2_outlined
-                                              : s == PreparationStatus.paused
-                                              ? Icons.pause_circle_outline
-                                              : s ==
-                                                    PreparationStatus.openedOnly
-                                              ? Icons.touch_app_outlined
-                                              : Icons.hourglass_empty,
+                                          icon: switch (s) {
+                                            null => Icons.storefront_outlined,
+                                            PreparationStatus.completed =>
+                                              Icons.task_alt,
+                                            PreparationStatus.finished =>
+                                              Icons.done_all,
+                                            PreparationStatus.scanning =>
+                                              Icons.qr_code_scanner,
+                                            PreparationStatus.reviewRequired =>
+                                              Icons.fact_check_outlined,
+                                            PreparationStatus.partial =>
+                                              Icons.pie_chart_outline,
+                                            PreparationStatus.working =>
+                                              Icons.inventory_2_outlined,
+                                            _ => Icons.hourglass_empty,
+                                          },
                                           color: c,
                                           background: [
                                             Colors.white,
@@ -760,7 +777,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: columns,
-                                mainAxisExtent: 403,
+                                mainAxisExtent: 440,
                                 crossAxisSpacing: 23,
                                 mainAxisSpacing: 23,
                               ),
@@ -817,32 +834,49 @@ class _BranchCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        branch.displayName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.black,
-                          height: 1.2,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              branch.displayName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.black,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          SelectionContainer.disabled(
+                            child: FinishBranchButton(
+                              branch: branch,
+                              controller: controller,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 7),
-                      PickingBadge(
-                        branch.scanningCompleted
-                            ? 'Scanning completed'
-                            : preparationLabel(branch.status),
-                        c,
-                      ),
+                      PickingBadge(preparationLabel(branch.status), c),
                     ],
                   ),
                 ),
                 const SizedBox(width: 10),
-                PickingProgressRing(
-                  done: branch.uploaded,
-                  total: branch.required,
-                  color: c,
+                Column(
+                  children: [
+                    PickingProgressRing(
+                      done: branch.uploaded,
+                      total: branch.required,
+                      color: c,
+                    ),
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Preparation',
+                      style: TextStyle(fontSize: 9, color: Color(0xff65758b)),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -868,7 +902,7 @@ class _BranchCard extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (branch.issues > 0)
+                if (branch.scanReviews.isNotEmpty)
                   Tooltip(
                     message:
                         'Short Qty, Not found or unreadable uploaded results',
@@ -882,7 +916,7 @@ class _BranchCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '${branch.issues} to review',
+                          '${branch.scanReviews.length} to review',
                           style: const TextStyle(
                             fontSize: 11,
                             color: Color(0xff9e6510),
@@ -906,6 +940,7 @@ class _BranchCard extends StatelessWidget {
                   Expanded(
                     child: _SectionTile(
                       section: s,
+                      finished: branch.finished,
                       disconnect: DisconnectDeviceButton(
                         branch: branch.branch,
                         section: s,
@@ -976,19 +1011,119 @@ class _BranchCard extends StatelessWidget {
   }
 }
 
+class FinishBranchButton extends StatefulWidget {
+  final MonitorBranch branch;
+  final PickingMonitorController controller;
+  const FinishBranchButton({
+    super.key,
+    required this.branch,
+    required this.controller,
+  });
+  @override
+  State<FinishBranchButton> createState() => _FinishBranchButtonState();
+}
+
+class _FinishBranchButtonState extends State<FinishBranchButton> {
+  bool busy = false;
+  Future<void> finish() async {
+    if (busy || !widget.branch.completed || widget.branch.finished) return;
+    final date = widget.controller.date;
+    setState(() => busy = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Finish branch?'),
+          content: Text(
+            'Confirm that you have exported the required Excel files for ${widget.branch.displayName}. The branch will be marked Completed & Exported.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xff60798c),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Finish branch'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || widget.controller.date != date) {
+        return;
+      }
+      await widget.controller.finishBranch(widget.branch.branch);
+      if (mounted) {
+        pickingNotice(context, 'Branch marked Completed & Exported.');
+      }
+    } catch (e) {
+      if (mounted) pickingNotice(context, pickingError(e), error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: widget.branch.finished
+        ? 'Completed & Exported'
+        : widget.branch.completed
+        ? 'Finish this branch after exporting its Excel files'
+        : 'Complete preparation, scanning and Store review first',
+    child: OutlinedButton.icon(
+      key: ValueKey('finish-branch:${widget.branch.branch}'),
+      onPressed:
+          busy ||
+              widget.controller.loading ||
+              !widget.branch.completed ||
+              widget.branch.finished
+          ? null
+          : finish,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xff60798c),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        minimumSize: const Size(0, 30),
+        textStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      icon: Icon(
+        widget.branch.finished ? Icons.task_alt : Icons.done_all,
+        size: 15,
+      ),
+      label: Text(
+        busy
+            ? 'Finishing...'
+            : widget.branch.finished
+            ? 'Finished'
+            : 'Finish branch',
+      ),
+    ),
+  );
+}
+
 class _SectionTile extends StatelessWidget {
   final MonitorSection section;
   final Widget disconnect;
-  const _SectionTile({required this.section, required this.disconnect});
+  final bool finished;
+  const _SectionTile({
+    required this.section,
+    required this.disconnect,
+    this.finished = false,
+  });
   @override
   Widget build(BuildContext context) {
-    final c = section.completed
-        ? const Color(0xff218354)
-        : section.partial
-        ? const Color(0xffb77712)
-        : section.working
-        ? const Color(0xff286ed1)
-        : const Color(0xff788598);
+    final c = preparationColor(
+      finished ? PreparationStatus.finished : section.workflowStatus,
+    );
     return Container(
       height: 192,
       padding: const EdgeInsets.fromLTRB(11, 12, 11, 10),
@@ -1060,7 +1195,7 @@ class _SectionTile extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (section.completed)
+              if (section.verificationExportAllowed)
                 Icon(Icons.check_circle_rounded, size: 18, color: c),
               if (section.working)
                 Tooltip(

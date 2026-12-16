@@ -2,6 +2,10 @@ import '../../../core/utils/store_branch_identity_registry.dart';
 
 enum PreparationStatus {
   completed,
+  waitingForScan,
+  scanning,
+  reviewRequired,
+  finished,
   partial,
   working,
   paused,
@@ -62,7 +66,9 @@ class MonitorSection {
   );
   bool get completed => required > 0 && uploaded == required;
   bool get verificationExportAllowed =>
-      completed && verification['export_allowed'] == true;
+      completed &&
+      verification['phase'] == 'completed' &&
+      verification['export_allowed'] == true;
   bool get verificationNeedsReview =>
       completed &&
       !verificationExportAllowed &&
@@ -83,13 +89,31 @@ class MonitorSection {
             ? '$unreadable Barcode unreadable · Review'
             : 'Count differences · Review')
       : 'Ready for verification';
+  PreparationStatus get workflowStatus {
+    if (verificationExportAllowed) return PreparationStatus.completed;
+    if (verificationNeedsReview) return PreparationStatus.reviewRequired;
+    if (verification['phase'] == 'working') return PreparationStatus.scanning;
+    if (completed) return PreparationStatus.waitingForScan;
+    if (partial) return PreparationStatus.partial;
+    if (working) return PreparationStatus.working;
+    if (workStarted) return PreparationStatus.paused;
+    if (started) return PreparationStatus.openedOnly;
+    return PreparationStatus.notStarted;
+  }
+
   bool get partial => uploaded > 0 && !completed;
   bool get working => connection == 'working' && !completed;
   bool get disconnected => connection == 'disconnected' && !completed;
   String get label => required == 0
       ? 'No items'
       : completed
-      ? 'Completed'
+      ? verificationExportAllowed
+            ? 'Completed'
+            : verificationNeedsReview
+            ? 'Review required'
+            : verification['phase'] == 'working'
+            ? 'Scanning in progress'
+            : 'Waiting for scanning'
       : partial
       ? 'Partial $category'
       : working
@@ -106,7 +130,11 @@ class MonitorSection {
 class MonitorBranch {
   final String branch;
   final List<MonitorSection> sections;
-  const MonitorBranch(this.branch, this.sections);
+  final DateTime? finishedAt;
+  const MonitorBranch(this.branch, this.sections, {this.finishedAt});
+  bool get completed =>
+      required > 0 && nonempty.every((s) => s.verificationExportAllowed);
+  bool get finished => completed && finishedAt != null;
   factory MonitorBranch.fromJson(Map<String, dynamic> j) => MonitorBranch(
     j['branch'] as String,
     (j['sections'] as List)
@@ -114,6 +142,7 @@ class MonitorBranch {
           (x) => MonitorSection.fromJson(Map<String, dynamic>.from(x as Map)),
         )
         .toList(),
+    finishedAt: DateTime.tryParse('${j['finished_at']}'),
   );
   String get displayName => StoreBranchIdentityRegistry.displayName(branch);
   Iterable<MonitorSection> get nonempty =>
@@ -130,9 +159,16 @@ class MonitorBranch {
   int get issues =>
       sections.fold(0, (v, s) => v + s.missing + s.unreadable + s.short);
   bool get disconnected => sections.any((s) => s.disconnected);
-  PreparationStatus get status =>
-      required > 0 && nonempty.every((s) => s.completed)
+  PreparationStatus get status => finished
+      ? PreparationStatus.finished
+      : completed
       ? PreparationStatus.completed
+      : nonempty.any((s) => s.verificationNeedsReview)
+      ? PreparationStatus.reviewRequired
+      : nonempty.any((s) => s.verification['phase'] == 'working')
+      ? PreparationStatus.scanning
+      : required > 0 && nonempty.every((s) => s.completed)
+      ? PreparationStatus.waitingForScan
       : uploaded > 0
       ? PreparationStatus.partial
       : sections.any((s) => s.working)

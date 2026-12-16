@@ -140,6 +140,18 @@ class PickingMonitorController extends ChangeNotifier {
     }
   }
 
+  Future<void> finishBranch(String branch) async {
+    final selectedDate = date;
+    if (repository is! BranchFinishRepository) {
+      throw StateError('Branch finishing is unavailable.');
+    }
+    await (repository as BranchFinishRepository).finishBranch(
+      branch,
+      selectedDate,
+    );
+    if (!disposed && date == selectedDate) await refresh();
+  }
+
   @override
   void dispose() {
     disposed = true;

@@ -8,6 +8,10 @@ import 'correction_attempt.dart';
 import 'correction_recovery_store.dart';
 import 'verification_review.dart';
 
+abstract class BranchFinishRepository {
+  Future<void> finishBranch(String branch, String date);
+}
+
 abstract class PickingMonitorRepository {
   Future<void> disconnectDevice(
     String branch,
@@ -43,7 +47,18 @@ abstract class PickingMonitorRepository {
 }
 
 class SupabasePickingMonitorRepository
-    implements PickingMonitorRepository, VerificationReviewRepository {
+    implements
+        PickingMonitorRepository,
+        VerificationReviewRepository,
+        BranchFinishRepository {
+  @override
+  Future<void> finishBranch(String branch, String date) async {
+    await _rpc('store_pick_finish_branch', {
+      'p_branch': branch,
+      'p_date': date,
+    });
+  }
+
   @override
   String get verificationAccount => _account();
   @override
