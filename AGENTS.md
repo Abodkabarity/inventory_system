@@ -1,5 +1,17 @@
 # Project instructions
 
+## Unreadable marker without Qty — 2026-12-16
+
+- User reverted the quantity dialog after manual Barcode not readable. Record
+  the existing zero unreadable issue directly, distinct from Not found. Valid
+  manual barcodes still use normal preparation. Store review, retained stock,
+  existing positive unreadable history/receipts and scan finish guards remain.
+- Scoped mobile/Flutter web entry source passes all 156 mobile tests and full lib
+  analysis. No backend migration or live business writes. User authorized master
+  publication and Release APK 1.0.13+14 using the unchanged signing identity,
+  without waiting for deployment. Details: docs/unreadable_marker_only_20261216.md.
+
+
 ## Near Expiry Others publication — 2026-12-16
 
 - User authorized publishing Others… and separately requested an APG Scanner

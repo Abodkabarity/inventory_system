@@ -125,12 +125,9 @@ class _PickListPageState extends State<PickListPage> {
       }
       setState(() => working = true);
       BatchWorkspace response;
-      if (scanned.kind == ScannerResultKind.matched ||
-          scanned.kind == ScannerResultKind.barcodeUnreadable) {
+      if (scanned.kind == ScannerResultKind.matched) {
         response = await bloc.repository.batchAction(
-          action: scanned.kind == ScannerResultKind.matched
-              ? 'scan_reserve'
-              : 'view',
+          action: 'scan_reserve',
           branch: workspace.selectedBranch,
           date: workspace.date,
           category: workspace.selectedCategory!,
@@ -161,8 +158,6 @@ class _PickListPageState extends State<PickListPage> {
             repository: bloc.repository,
             reservation: response,
             scannedBarcode: scanned.barcode,
-            barcodeUnreadable:
-                scanned.kind == ScannerResultKind.barcodeUnreadable,
             isWorkspaceCurrent: () => _currentWorkspace(workspace),
             onSessionArchived: () => bloc.add(
               PreparationSessionArchived(workspace.categoryLease!.id),
@@ -214,7 +209,16 @@ class _PickListPageState extends State<PickListPage> {
           itemCode: item.itemCode,
           revision: previous?.revision ?? 0,
         );
-        if (mounted) bloc.add(BatchWorkspaceChanged(workspace, response));
+        if (mounted && _currentWorkspace(workspace)) {
+          bloc.add(BatchWorkspaceChanged(workspace, response));
+          showPickingSnackBar(
+            ScaffoldMessenger.of(context),
+            scanned.kind == ScannerResultKind.barcodeUnreadable
+                ? 'Saved: Barcode unreadable. Store review required.'
+                : 'Saved: Not found. Upload to sync.',
+            success: true,
+          );
+        }
       }
     } catch (e) {
       if (e is PreparationArchived) {

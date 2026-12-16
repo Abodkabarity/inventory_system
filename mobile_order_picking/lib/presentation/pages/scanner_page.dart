@@ -89,7 +89,7 @@ class _ScannerPageState extends State<ScannerPage> {
         title: Text(unreadable ? 'Barcode unreadable?' : 'Product not found?'),
         content: Text(
           unreadable
-              ? 'Enter the prepared quantity and save it with a Barcode unreadable note?'
+              ? 'Mark this item as Barcode unreadable for Store review? No quantity will be entered.'
               : 'Mark this item as Not found and move it to the end of the list?',
         ),
         actions: [

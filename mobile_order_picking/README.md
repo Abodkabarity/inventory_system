@@ -10,7 +10,8 @@ Store/Inventory app with separate preparation and blind Verification Scanning.
   through frozen receipts.
 - If the preparation camera cannot read a barcode, Barcode Unreadable opens
   manual entry of the full registered barcode. A match opens the usual quantity
-  form; Barcode not readable retains the existing confirmed issue/report flow.
+  form; Barcode not readable records the issue for Store review without entering
+  a quantity.
 - The original device owns its downloaded budget. Another device, even on the
   same account, needs guarded Store handoff. Empty intentional exits can release
   ownership; actual saved work stays Reserved for device. Stock remains protected
@@ -37,7 +38,7 @@ dependency `../packages/picking_verification` must be present. For Android scann
 Release verification, keep `android/app/proguard-rules.pro` and run
 `python test/verify_release_scanner.py build/app/outputs/flutter-apk/app-release.apk`.
 Future APK builds require the user's explicit request. This requested update is
-1.0.12+13. Do not change signing keys when building a routine update.
+1.0.13+14. Do not change signing keys when building a routine update.
 
 Backend migration history and architecture are in the root `supabase/migrations/`
 and `docs/mobile_*.md`. Database integration tests use disposable schemas through
