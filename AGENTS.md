@@ -1,5 +1,26 @@
 # Project instructions
 
+## Readable compact Store cards and report cleanup publication — 2026-12-16
+
+- User explicitly requested publishing remaining font/spacing/report changes to
+  master. Content-sized rows/sections remove the fixed-height gap, detail text is
+  larger/heavier/darker, and optional offline handoff/verifier details stay visible
+  across 390/1024/1460px normal/1.4 text. Existing action/finish/filter/sort guards
+  remain. All 66 Store tests passed with one existing skip; scoped analysis clean.
+- Time Excel starts at row 1 with Item QTY header; filters/freeze/styles preserved.
+  Issues Excel has an empty editable Note column, with matching header/borders and
+  filter scope. Independent workbook checks passed. No new backend migration,
+  request/polling, business write, APK or version change accompanies this push.
+- The user-requested prior 5-preparation/1-scanner disconnect is already complete;
+  publishing these files must never repeat it or disconnect newly opened sessions.
+  No batch allocations or saved results were cleared. Private backup/receipt stays
+  local under outputs/disconnect_current_sessions_20261216/.
+- Preserve both publication guards, protected features, workflows and original
+  shared index. Publish only this scoped follow-up; no deployment wait. Details:
+  docs/store_report_layout_followup_20261216.md and
+  docs/store_typography_session_disconnect_20261216.md.
+
+
 ## Section timing and operational Excel reports — 2026-12-16
 
 - User requested preparation/scanning minutes per section, separate time/issues

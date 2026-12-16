@@ -18,7 +18,7 @@ Uint8List buildPickingTimeReport({
       'Order date',
       'Branch',
       'Section',
-      'Order products',
+      'Item QTY',
       'Uploaded products',
       'Prepared by',
       'Preparation start (UAE)',
@@ -32,44 +32,21 @@ Uint8List buildPickingTimeReport({
       'Scan minutes',
       'Scanning status',
     ];
-    sheet.getRangeByName('A1:P1').merge();
-    sheet.getRangeByName('A1').setText('Preparation and scanning time report');
-    sheet.getRangeByName('A1:P1').cellStyle
-      ..bold = true
-      ..fontSize = 16
-      ..fontColor = '#FFFFFF'
-      ..backColor = '#302044';
-    sheet.getRangeByName('A2:P2').merge();
-    sheet
-        .getRangeByName('A2')
-        .setText('Order date: $orderDate | Snapshot: ${_uae(asOf)} UAE');
-    sheet.getRangeByName('A3:P3').merge();
-    sheet
-        .getRangeByName('A3')
-        .setText(
-          'Elapsed time includes pauses, offline work and upload wait. Overlapping preparation and scanning are measured separately.',
-        );
-    sheet.getRangeByName('A4:P4').merge();
-    sheet
-        .getRangeByName('A4')
-        .setText(
-          'Not recorded means no reliable start timestamp. Synced scan counts exclude work still saved only on a device. Ongoing times are as of this snapshot.',
-        );
     for (var i = 0; i < headers.length; i++) {
-      sheet.getRangeByIndex(6, i + 1).setText(headers[i]);
+      sheet.getRangeByIndex(1, i + 1).setText(headers[i]);
     }
-    sheet.getRangeByName('A6:P6').cellStyle
+    sheet.getRangeByName('A1:P1').cellStyle
       ..bold = true
       ..fontColor = '#FFFFFF'
       ..backColor = '#635082'
       ..wrapText = true;
-    sheet.getRangeByName('A6:P6').rowHeight = 32;
-    styleReportHeader(sheet.getRangeByName('A6:F6'));
-    styleReportHeader(sheet.getRangeByName('G6:J6'), color: '#155F75');
-    styleReportHeader(sheet.getRangeByName('K6:P6'), color: '#6B4896');
+    sheet.getRangeByName('A1:P1').rowHeight = 32;
+    styleReportHeader(sheet.getRangeByName('A1:F1'));
+    styleReportHeader(sheet.getRangeByName('G1:J1'), color: '#155F75');
+    styleReportHeader(sheet.getRangeByName('K1:P1'), color: '#6B4896');
     final sorted = [...branches]
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
-    var row = 7;
+    var row = 2;
     for (final branch in sorted) {
       final sections = branch.sections.where((s) => s.required > 0).toList()
         ..sort((a, b) => a.category.compareTo(b.category));
@@ -153,12 +130,12 @@ Uint8List buildPickingTimeReport({
     sheet.getRangeByIndex(1, 2, row, 2).columnWidth = 34;
     sheet.getRangeByIndex(1, 6, row, 6).columnWidth = 26;
     sheet.autoFilters.filterRange = sheet.getRangeByIndex(
-      6,
       1,
-      row > 7 ? row - 1 : 6,
+      1,
+      row > 2 ? row - 1 : 1,
       headers.length,
     );
-    sheet.getRangeByName('A7').freezePanes();
+    sheet.getRangeByName('A2').freezePanes();
     return Uint8List.fromList(book.saveAsStream());
   } finally {
     book.dispose();

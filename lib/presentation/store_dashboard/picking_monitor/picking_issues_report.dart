@@ -22,19 +22,20 @@ Uint8List buildPickingIssuesReport({
       'Short Qty',
       'Prepared by',
       'Order changed',
+      'Note',
     ];
-    sheet.getRangeByName('A1:K1').merge();
+    sheet.getRangeByName('A1:L1').merge();
     sheet.getRangeByName('A1').setText('Preparation issues report');
-    styleReportHeader(sheet.getRangeByName('A1:K1'));
+    styleReportHeader(sheet.getRangeByName('A1:L1'));
     sheet.getRangeByName('A1').cellStyle.fontSize = 16;
-    sheet.getRangeByName('A1:K1').rowHeight = 32;
-    sheet.getRangeByName('A2:K2').merge();
+    sheet.getRangeByName('A1:L1').rowHeight = 32;
+    sheet.getRangeByName('A2:L2').merge();
     sheet
         .getRangeByName('A2')
         .setText(
           'Order date: $orderDate | ${rows.length} products with preparation issues',
         );
-    sheet.getRangeByName('A3:K3').merge();
+    sheet.getRangeByName('A3:L3').merge();
     sheet
         .getRangeByName('A3')
         .setText(
@@ -43,8 +44,8 @@ Uint8List buildPickingIssuesReport({
     for (var i = 0; i < titles.length; i++) {
       sheet.getRangeByIndex(5, i + 1).setText(titles[i]);
     }
-    styleReportHeader(sheet.getRangeByName('A5:K5'));
-    sheet.getRangeByName('A5:K5').rowHeight = 30;
+    styleReportHeader(sheet.getRangeByName('A5:L5'));
+    sheet.getRangeByName('A5:L5').rowHeight = 30;
     final sorted = [...rows]
       ..sort((a, b) {
         for (final key in [
@@ -75,6 +76,7 @@ Uint8List buildPickingIssuesReport({
         (expected - qty).clamp(0, expected),
         '${item['prepared_by'] ?? ''}',
         item['source_changed'] == true ? 'Yes - review' : 'No',
+        '',
       ];
       final row = i + 6;
       final range = sheet.getRangeByIndex(row, 1, row, titles.length);
@@ -95,10 +97,11 @@ Uint8List buildPickingIssuesReport({
         styleReportStatus(sheet.getRangeByIndex(row, 11), 'Review required');
       }
     }
-    sheet.getRangeByIndex(1, 1, rows.length + 6, 11).columnWidth = 20;
+    sheet.getRangeByIndex(1, 1, rows.length + 6, 12).columnWidth = 20;
     sheet.getRangeByIndex(1, 2, rows.length + 6, 2).columnWidth = 32;
     sheet.getRangeByIndex(1, 5, rows.length + 6, 5).columnWidth = 52;
     sheet.getRangeByIndex(1, 6, rows.length + 6, 6).columnWidth = 25;
+    sheet.getRangeByIndex(1, 12, rows.length + 6, 12).columnWidth = 45;
     sheet.autoFilters.filterRange = sheet.getRangeByIndex(
       5,
       1,

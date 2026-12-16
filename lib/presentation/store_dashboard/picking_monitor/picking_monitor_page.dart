@@ -459,7 +459,9 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
         ),
         if (controller.lastSync != null)
           SizedBox(
-            height: 40,
+            height: MediaQuery.textScalerOf(
+              context,
+            ).scale(40).clamp(40.0, double.infinity).toDouble(),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -679,7 +681,10 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                               (narrow ? 32 : 48) -
                                               14 * (metricColumns - 1)) /
                                           metricColumns,
-                                      height: 100,
+                                      height: MediaQuery.textScalerOf(context)
+                                          .scale(100)
+                                          .clamp(100.0, double.infinity)
+                                          .toDouble(),
                                       child: PickingDepthSurface(
                                         color: c,
                                         radius: 17,
@@ -967,21 +972,39 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                             : constraints.crossAxisExtent >= 850
                             ? 2
                             : 1;
-                        // Fixed card geometry keeps statuses and actions aligned across branches.
-                        return SliverGrid.builder(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns,
-                                mainAxisExtent: 478,
-                                crossAxisSpacing: 23,
-                                mainAxisSpacing: 23,
+                        // Size each visible row to its content rather than imposing
+                        // the tallest session state on every branch.
+                        return SliverList.builder(
+                          itemCount: (rows.length + columns - 1) ~/ columns,
+                          itemBuilder: (context, rowIndex) => Padding(
+                            padding: const EdgeInsets.only(bottom: 23),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var col = 0; col < columns; col++) ...[
+                                    if (col > 0) const SizedBox(width: 23),
+                                    if (rowIndex * columns + col < rows.length)
+                                      Expanded(
+                                        child: _BranchCard(
+                                          key: ValueKey(
+                                            rows[rowIndex * columns + col]
+                                                .branch,
+                                          ),
+                                          branch:
+                                              rows[rowIndex * columns + col],
+                                          controller: controller,
+                                          onReview: () => _openBranch(
+                                            rows[rowIndex * columns + col],
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      const Expanded(child: SizedBox.shrink()),
+                                  ],
+                                ],
                               ),
-                          itemCount: rows.length,
-                          itemBuilder: (context, i) => _BranchCard(
-                            key: ValueKey(rows[i].branch),
-                            branch: rows[i],
-                            controller: controller,
-                            onReview: () => _openBranch(rows[i]),
+                            ),
                           ),
                         );
                       },
@@ -1013,10 +1036,11 @@ class _BranchCard extends StatelessWidget {
       color: c,
       identity: branch.branch,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 17, 18, 12),
+            padding: const EdgeInsets.fromLTRB(18, 17, 18, 10),
             child: Row(
               children: [
                 PickingRaisedIcon(
@@ -1124,31 +1148,34 @@ class _BranchCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 13),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final s in branch.sections) ...[
-                  if (s != branch.sections.first) const SizedBox(width: 10),
-                  Expanded(
-                    child: _SectionTile(
-                      section: s,
-                      asOf: controller.lastSync ?? DateTime.now(),
-                      finished: branch.finished,
-                      disconnect: DisconnectDeviceButton(
-                        branch: branch.branch,
+          const SizedBox(height: 11),
+          IntrinsicHeight(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final s in branch.sections) ...[
+                    if (s != branch.sections.first) const SizedBox(width: 10),
+                    Expanded(
+                      child: _SectionTile(
                         section: s,
-                        controller: controller,
+                        asOf: controller.lastSync ?? DateTime.now(),
+                        finished: branch.finished,
+                        disconnect: DisconnectDeviceButton(
+                          branch: branch.branch,
+                          section: s,
+                          controller: controller,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           const Spacer(),
+          const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.fromLTRB(17, 12, 17, 14),
             decoration: BoxDecoration(
@@ -1323,7 +1350,6 @@ class _SectionTile extends StatelessWidget {
       finished ? PreparationStatus.finished : section.workflowStatus,
     );
     return Container(
-      height: 230,
       padding: const EdgeInsets.fromLTRB(11, 12, 11, 10),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1347,6 +1373,7 @@ class _SectionTile extends StatelessWidget {
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -1363,7 +1390,7 @@ class _SectionTile extends StatelessWidget {
                 child: Text(
                   section.category,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: Color(0xff24324b),
                   ),
@@ -1389,7 +1416,7 @@ class _SectionTile extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 12,
                   height: 1.2,
-                  color: Color(0xff788598),
+                  color: Color(0xff526079),
                 ),
               ),
               const Spacer(),
@@ -1413,14 +1440,18 @@ class _SectionTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: c,
-              fontSize: 10,
+              fontSize: 11.5,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 5),
           Text(
             '${section.prepared} prepared',
-            style: const TextStyle(fontSize: 10, color: Color(0xff65758b)),
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xff526079),
+            ),
           ),
           const SizedBox(height: 8),
           _timeLine(
@@ -1444,7 +1475,7 @@ class _SectionTile extends StatelessWidget {
                   'stale',
                 ].contains(section.verification['phase']),
           ),
-          const Spacer(),
+          const SizedBox(height: 12),
           Tooltip(
             message: section.verificationLabel,
             child: Text(
@@ -1452,13 +1483,13 @@ class _SectionTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 color: section.verificationNeedsReview
                     ? const Color(0xffb3261e)
                     : section.verificationExportAllowed
                     ? const Color(0xff087e62)
-                    : const Color(0xff746396),
+                    : const Color(0xff604589),
               ),
             ),
           ),
@@ -1467,7 +1498,11 @@ class _SectionTile extends StatelessWidget {
               'Scan: ${section.verification['verifier']}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: Colors.black),
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xff24324b),
+              ),
             ),
           const SizedBox(height: 5),
           Row(
@@ -1487,7 +1522,11 @@ class _SectionTile extends StatelessWidget {
                         : section.names.join(', '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.black),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xff24324b),
+                    ),
                   ),
                 ),
               ),
@@ -1504,7 +1543,7 @@ class _SectionTile extends StatelessWidget {
                 'Connection lost',
                 style: TextStyle(
                   color: Color(0xffb3261e),
-                  fontSize: 10,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1515,7 +1554,7 @@ class _SectionTile extends StatelessWidget {
               padding: EdgeInsets.only(top: 4),
               child: Text(
                 'Paused',
-                style: TextStyle(fontSize: 10, color: Color(0xff697587)),
+                style: TextStyle(fontSize: 11.5, color: Color(0xff697587)),
               ),
             ),
         ],
@@ -1533,7 +1572,7 @@ class _SectionTile extends StatelessWidget {
         'Elapsed $label time includes pauses and offline work. Ongoing times use the last update. Not recorded means the start time was not saved.',
     child: Row(
       children: [
-        const Icon(Icons.schedule_outlined, size: 12, color: Color(0xff65758b)),
+        const Icon(Icons.schedule_outlined, size: 14, color: Color(0xff65758b)),
         const SizedBox(width: 4),
         Expanded(
           child: Text(
@@ -1544,7 +1583,11 @@ class _SectionTile extends StatelessWidget {
                 : '${(elapsed.inMilliseconds / 60000).toStringAsFixed(1)} min${done ? '' : ' · Ongoing'}'}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, color: Color(0xff526079)),
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xff38475b),
+            ),
           ),
         ),
       ],
