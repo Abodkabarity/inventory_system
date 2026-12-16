@@ -28,6 +28,7 @@ String preparationLabel(PreparationStatus s) => switch (s) {
   PreparationStatus.waitingForScan => 'Waiting for scanning',
   PreparationStatus.scanning => 'Scanning in progress',
   PreparationStatus.reviewRequired => 'Review required',
+  PreparationStatus.partiallyCompleted => 'Partially completed',
   PreparationStatus.finished => 'Completed & Exported',
   PreparationStatus.partial => 'Partial preparation',
   PreparationStatus.working => 'Preparing',
@@ -40,6 +41,7 @@ Color preparationColor(PreparationStatus s) => switch (s) {
   PreparationStatus.waitingForScan => const Color(0xffb77712),
   PreparationStatus.scanning => const Color(0xff7354bd),
   PreparationStatus.reviewRequired => const Color(0xffb45309),
+  PreparationStatus.partiallyCompleted => const Color(0xff16858a),
   PreparationStatus.finished => const Color(0xff60798c),
   PreparationStatus.partial => const Color(0xffb77712),
   PreparationStatus.working => const Color(0xff286ed1),
@@ -451,14 +453,15 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                               children:
                                   <PreparationStatus?>[
                                     null,
-                                    PreparationStatus.completed,
+                                    PreparationStatus.notStarted,
+                                    PreparationStatus.working,
+                                    PreparationStatus.partial,
                                     PreparationStatus.waitingForScan,
                                     PreparationStatus.scanning,
                                     PreparationStatus.reviewRequired,
+                                    PreparationStatus.partiallyCompleted,
+                                    PreparationStatus.completed,
                                     PreparationStatus.finished,
-                                    PreparationStatus.partial,
-                                    PreparationStatus.working,
-                                    PreparationStatus.notStarted,
                                   ].map((s) {
                                     final c = s == null
                                         ? pickingPalette.accent
@@ -495,6 +498,9 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                               Icons.qr_code_scanner,
                                             PreparationStatus.reviewRequired =>
                                               Icons.fact_check_outlined,
+                                            PreparationStatus
+                                                .partiallyCompleted =>
+                                              Icons.donut_large_outlined,
                                             PreparationStatus.partial =>
                                               Icons.pie_chart_outline,
                                             PreparationStatus.working =>

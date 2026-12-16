@@ -1,5 +1,20 @@
 # Project instructions
 
+## Preparation stage order publication — 2026-12-16
+
+- User authorized scoped master push without deployment wait. Metric cards follow
+  preparation, scanning, review, partial completion, completion and exported stages.
+  Partially completed means one export-ready section with another unfinished;
+  Review required retains priority. Both export and Finish branch stay locked until
+  every nonempty section is fully uploaded, verified and approved for export.
+- All 56 Store tests passed with one existing skip, focused analysis clean.
+  Tested 390/1460px ordering/filtering and partial-completion finish/export gates;
+  reviewed monitor and scan-review backdrop goldens. No backend/business writes,
+  new requests/polling, mobile version change or APK. Keep protected features,
+  workflows and original shared index unchanged. No deployment wait.
+  Details: docs/preparation_stage_order_20261216.md.
+
+
 ## Unreadable marker without Qty — 2026-12-16
 
 - User reverted the quantity dialog after manual Barcode not readable. Record

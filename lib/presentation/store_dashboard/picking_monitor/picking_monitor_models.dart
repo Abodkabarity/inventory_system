@@ -5,6 +5,7 @@ enum PreparationStatus {
   waitingForScan,
   scanning,
   reviewRequired,
+  partiallyCompleted,
   finished,
   partial,
   working,
@@ -165,6 +166,8 @@ class MonitorBranch {
       ? PreparationStatus.completed
       : nonempty.any((s) => s.verificationNeedsReview)
       ? PreparationStatus.reviewRequired
+      : nonempty.any((s) => s.verificationExportAllowed)
+      ? PreparationStatus.partiallyCompleted
       : nonempty.any((s) => s.verification['phase'] == 'working')
       ? PreparationStatus.scanning
       : required > 0 && nonempty.every((s) => s.completed)

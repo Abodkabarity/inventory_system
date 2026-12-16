@@ -406,7 +406,7 @@ void main() {
       expect(sampleBranches.map((b) => b.status), [
         PreparationStatus.working,
         PreparationStatus.completed,
-        PreparationStatus.partial,
+        PreparationStatus.partiallyCompleted,
         PreparationStatus.paused,
         PreparationStatus.notStarted,
       ]);
