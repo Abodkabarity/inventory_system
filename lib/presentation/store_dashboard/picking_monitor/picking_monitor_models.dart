@@ -15,6 +15,7 @@ enum PreparationStatus {
 }
 
 class MonitorSection {
+  final SectionWorkTiming timing;
   final Map<String, dynamic> verification;
   final String category, picker, connection;
   final bool offlineEnabled;
@@ -24,6 +25,7 @@ class MonitorSection {
   final List<String> preparers;
   final DateTime? leaseUntil, lastSeen, lastActivity;
   const MonitorSection({
+    this.timing = const SectionWorkTiming(),
     this.verification = const {},
     required this.category,
     this.offlineEnabled = false,
@@ -45,6 +47,9 @@ class MonitorSection {
     this.lastActivity,
   }) : workStarted = workStarted ?? (prepared > 0 || uploaded > 0);
   factory MonitorSection.fromJson(Map<String, dynamic> j) => MonitorSection(
+    timing: SectionWorkTiming.fromJson(
+      Map<String, dynamic>.from(j['timing'] as Map? ?? {}),
+    ),
     verification: Map<String, dynamic>.from(j['verification'] as Map? ?? {}),
     category: j['category'] as String,
     offlineEnabled: j['offline_enabled'] == true,
@@ -126,6 +131,42 @@ class MonitorSection {
       : 'Not started';
   List<String> get names =>
       {if (picker.isNotEmpty) picker, ...preparers}.toList();
+}
+
+class SectionWorkTiming {
+  final DateTime? preparationStartedAt, preparationCompletedAt;
+  final DateTime? scanStartedAt, scanCompletedAt;
+  final int syncedScanProducts;
+  const SectionWorkTiming({
+    this.preparationStartedAt,
+    this.preparationCompletedAt,
+    this.scanStartedAt,
+    this.scanCompletedAt,
+    this.syncedScanProducts = 0,
+  });
+  factory SectionWorkTiming.fromJson(Map<String, dynamic> j) =>
+      SectionWorkTiming(
+        preparationStartedAt: DateTime.tryParse(
+          '${j['preparation_started_at']}',
+        ),
+        preparationCompletedAt: DateTime.tryParse(
+          '${j['preparation_completed_at']}',
+        ),
+        scanStartedAt: DateTime.tryParse('${j['scan_started_at']}'),
+        scanCompletedAt: DateTime.tryParse('${j['scan_completed_at']}'),
+        syncedScanProducts: (j['synced_scan_products'] as num?)?.toInt() ?? 0,
+      );
+  static Duration? elapsed(DateTime? start, DateTime? end, DateTime asOf) {
+    if (start == null) return null;
+    final stop = end ?? asOf;
+    if (stop.isBefore(start) || start.isAfter(asOf)) return null;
+    return stop.difference(start);
+  }
+
+  Duration? preparationDuration(DateTime asOf) =>
+      elapsed(preparationStartedAt, preparationCompletedAt, asOf);
+  Duration? scanDuration(DateTime asOf) =>
+      elapsed(scanStartedAt, scanCompletedAt, asOf);
 }
 
 class MonitorBranch {

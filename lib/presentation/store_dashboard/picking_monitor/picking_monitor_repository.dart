@@ -12,6 +12,10 @@ abstract class BranchFinishRepository {
   Future<void> finishBranch(String branch, String date);
 }
 
+abstract class PickingIssuesReportRepository {
+  Future<Map<String, dynamic>> issuesReport(String date);
+}
+
 abstract class PickingMonitorRepository {
   Future<void> disconnectDevice(
     String branch,
@@ -50,7 +54,19 @@ class SupabasePickingMonitorRepository
     implements
         PickingMonitorRepository,
         VerificationReviewRepository,
+        PickingIssuesReportRepository,
         BranchFinishRepository {
+  @override
+  Future<Map<String, dynamic>> issuesReport(String date) async {
+    final data = Map<String, dynamic>.from(
+      await _rpc('store_pick_issues_report', {'p_date': date}) as Map,
+    );
+    if (data['movement_date'] != date) {
+      throw const FormatException('Report scope changed.');
+    }
+    return data;
+  }
+
   @override
   Future<void> finishBranch(String branch, String date) async {
     await _rpc('store_pick_finish_branch', {

@@ -1,5 +1,34 @@
 # Project instructions
 
+## Section timing and operational Excel reports — 2026-12-16
+
+- User requested preparation/scanning minutes per section, separate time/issues
+  Excel reports, status-colored bordered workbooks and a wider polished search/
+  report toolbar, before the pending authorized master push. Both reports follow
+  the displayed order date. One row per nonempty section in time report; uploaded
+  Not found/Partially prepared/Barcode unreadable rows in issues report, with
+  branch/section/product/order/prepared quantities, preparer and order date.
+- Elapsed time includes pauses/offline/upload wait; stages may overlap. Prep uses
+  earliest section acquire and full-upload completion. New scans record private
+  scan_started_at; old/working sessions without a real start show Not recorded.
+  No guessed backfill. Leave/resume with saved counts keeps start; empty reset
+  clears it. Counts on offline devices remain absent until synced.
+- Installed 20261216095449_store_section_work_times and
+  20261216095809_store_preparation_issues_report. Do not reapply. Monitor enrichment
+  preserves finish hashes; one new Store-only on-demand issue read, no per-scan
+  calls/polling/workers. Private trigger helper revoked, new RPC anon/scanner denied.
+  467 unrelated functions, 259 policies, monitor ACL/owner and 19 business-table
+  fingerprints preserved. No real preparation/scan/count/stock/approval/export writes.
+- All 60 Store tests passed (one existing skip), analysis clean, independent
+  openpyxl validates colors/borders/filters/frozen headers/numeric minutes/exact IDs.
+  Disposable SQL fixtures rolled back; post-commit server readback passed. Observed
+  monitor/issues reads ~226ms. Reviewed 390/1460px toolbar/time layouts and goldens;
+  web Release build passed. No new mobile APK. Source synced with baseline guards,
+  original index/protected features unchanged. User requests master push and stop
+  after readback without deployment wait. Details: docs/store_section_reports_20261216.md;
+  evidence: outputs/section_durations_20261216/.
+
+
 ## Preparation stage order publication — 2026-12-16
 
 - User authorized scoped master push without deployment wait. Metric cards follow

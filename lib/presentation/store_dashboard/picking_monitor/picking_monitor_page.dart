@@ -13,6 +13,8 @@ import 'picking_excel_save.dart';
 import 'picking_transfer_workbook.dart';
 import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
+import 'picking_time_report.dart';
+import 'picking_issues_report.dart';
 
 const pickingPalette = DashboardPalette(
   header: [Color(0xff302044), Color(0xff634081), Color(0xff211a38)],
@@ -117,6 +119,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
   late final PickingMonitorController controller;
   final search = TextEditingController();
   PreparationStatus? filter;
+  bool _exportingTimes = false, _exportingIssues = false;
   Timer? _cycleTimer;
   bool _followCurrent = true, _reviewOpen = false, _scanReviewsOnly = false;
   DateTime get _instant => (widget.clock ?? DateTime.now)();
@@ -167,6 +170,210 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
       if (mounted) _syncCycle();
     }
   }
+
+  Future<void> _exportTimeReport() async {
+    if (_exportingTimes || controller.loading || controller.lastSync == null) {
+      return;
+    }
+    setState(() => _exportingTimes = true);
+    final date = controller.date;
+    final branches = List<MonitorBranch>.of(controller.branches);
+    final asOf = controller.lastSync!;
+    try {
+      final bytes = buildPickingTimeReport(
+        orderDate: date,
+        branches: branches,
+        asOf: asOf,
+      );
+      final saved = await savePickingExcel(
+        bytes,
+        'Preparation_Scanning_Times_$date.xlsx',
+      );
+      if (mounted && saved) pickingNotice(context, 'Time report downloaded.');
+    } catch (_) {
+      if (mounted) {
+        pickingNotice(
+          context,
+          'Could not download the time report. Please try again.',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportingTimes = false);
+    }
+  }
+
+  Future<void> _exportIssuesReport() async {
+    final repository = controller.repository;
+    if (_exportingIssues || repository is! PickingIssuesReportRepository) {
+      return;
+    }
+    final date = controller.date;
+    setState(() => _exportingIssues = true);
+    try {
+      final result = await (repository as PickingIssuesReportRepository)
+          .issuesReport(date);
+      if (!mounted || date != controller.date) return;
+      final rows = List<Map<String, dynamic>>.from(result['rows'] as List);
+      final bytes = buildPickingIssuesReport(orderDate: date, rows: rows);
+      final saved = await savePickingExcel(
+        bytes,
+        'Preparation_Issues_$date.xlsx',
+      );
+      if (mounted && saved) {
+        pickingNotice(context, 'Preparation issues report downloaded.');
+      }
+    } catch (e) {
+      if (mounted) pickingNotice(context, pickingError(e), error: true);
+    } finally {
+      if (mounted) setState(() => _exportingIssues = false);
+    }
+  }
+
+  Widget _reportToolbar() => Container(
+    key: const ValueKey('preparation-report-toolbar'),
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xffdfe4ef)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x05634081),
+          blurRadius: 12,
+          offset: Offset(0, 4),
+        ),
+      ],
+    ),
+    child: LayoutBuilder(
+      builder: (context, size) {
+        final wide = size.maxWidth >= 850;
+        final searchBox = SelectionContainer.disabled(
+          child: TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Search branch or preparer',
+              hintStyle: const TextStyle(
+                fontSize: 14,
+                color: Color(0xff7b8498),
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: Color(0xff7354bd),
+                size: 22,
+              ),
+              filled: true,
+              fillColor: const Color(0xfff5f6fb),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 16,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(color: Color(0xffe5e8f1)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(color: Color(0xffe5e8f1)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: BorderSide(
+                  color: pickingPalette.accent,
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
+        );
+        final actions = <Widget>[
+          SelectionContainer.disabled(
+            child: FilledButton.icon(
+              key: const ValueKey('export-time-report'),
+              onPressed:
+                  _exportingTimes ||
+                      controller.loading ||
+                      controller.branches.isEmpty
+                  ? null
+                  : _exportTimeReport,
+              style: FilledButton.styleFrom(
+                backgroundColor: pickingPalette.accent,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              icon: const Icon(Icons.timer_outlined, size: 20),
+              label: Text(
+                _exportingTimes ? 'Exporting...' : 'Export time report',
+              ),
+            ),
+          ),
+          if (controller.repository is PickingIssuesReportRepository)
+            SelectionContainer.disabled(
+              child: OutlinedButton.icon(
+                key: const ValueKey('export-issues-report'),
+                onPressed:
+                    _exportingIssues ||
+                        controller.loading ||
+                        controller.branches.isEmpty
+                    ? null
+                    : _exportIssuesReport,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xff513a76),
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xffcec3e5)),
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const Icon(Icons.fact_check_outlined, size: 20),
+                label: Text(
+                  _exportingIssues ? 'Exporting...' : 'Export issues report',
+                ),
+              ),
+            ),
+        ];
+        if (wide) {
+          return Row(
+            children: [
+              Expanded(flex: 5, child: searchBox),
+              const Spacer(),
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                actions[i],
+              ],
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            searchBox,
+            const SizedBox(height: 10),
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              actions[i],
+            ],
+          ],
+        );
+      },
+    ),
+  );
 
   @override
   void didUpdateWidget(covariant PickingMonitorPage oldWidget) {
@@ -527,71 +734,53 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                   }).toList(),
                             ),
                             const SizedBox(height: 18),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 10,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                SizedBox(
-                                  width: narrow ? box.maxWidth - 32 : 300,
-                                  child: SelectionContainer.disabled(
-                                    child: TextField(
-                                      controller: search,
-                                      onChanged: (_) => setState(() {}),
-                                      decoration: InputDecoration(
-                                        hintText: 'Search branch or preparer',
-                                        prefixIcon: const Icon(Icons.search),
-                                        filled: true,
-                                        fillColor: Colors.white,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                          borderSide: BorderSide(
-                                            color: pickingPalette.border,
-                                          ),
+                            _reportToolbar(),
+                            if (filter != null ||
+                                _scanReviewsOnly ||
+                                !_followCurrent) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (filter != null)
+                                    SelectionContainer.disabled(
+                                      child: InputChip(
+                                        label: Text(preparationLabel(filter!)),
+                                        onDeleted: () =>
+                                            setState(() => filter = null),
+                                      ),
+                                    ),
+                                  if (_scanReviewsOnly)
+                                    SelectionContainer.disabled(
+                                      child: InputChip(
+                                        label: const Text('Scan reviews only'),
+                                        onDeleted: () => setState(
+                                          () => _scanReviewsOnly = false,
                                         ),
-                                        isDense: true,
                                       ),
                                     ),
-                                  ),
-                                ),
-                                if (filter != null)
-                                  SelectionContainer.disabled(
-                                    child: InputChip(
-                                      label: Text(preparationLabel(filter!)),
-                                      onDeleted: () =>
-                                          setState(() => filter = null),
-                                    ),
-                                  ),
-                                if (_scanReviewsOnly)
-                                  SelectionContainer.disabled(
-                                    child: InputChip(
-                                      label: const Text('Scan reviews only'),
-                                      onDeleted: () => setState(
-                                        () => _scanReviewsOnly = false,
+                                  if (!_followCurrent)
+                                    SelectionContainer.disabled(
+                                      child: TextButton.icon(
+                                        onPressed: () {
+                                          _followCurrent = true;
+                                          _syncCycle();
+                                        },
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Colors.black,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.today_outlined,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Current cycle'),
                                       ),
                                     ),
-                                  ),
-                                if (!_followCurrent)
-                                  SelectionContainer.disabled(
-                                    child: TextButton.icon(
-                                      onPressed: () {
-                                        _followCurrent = true;
-                                        _syncCycle();
-                                      },
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: Colors.black,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.today_outlined,
-                                        size: 18,
-                                      ),
-                                      label: const Text('Current cycle'),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             const Text(
                               'Submitted branch orders. Each section has its own preparer and progress.',
@@ -783,7 +972,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: columns,
-                                mainAxisExtent: 440,
+                                mainAxisExtent: 478,
                                 crossAxisSpacing: 23,
                                 mainAxisSpacing: 23,
                               ),
@@ -946,6 +1135,7 @@ class _BranchCard extends StatelessWidget {
                   Expanded(
                     child: _SectionTile(
                       section: s,
+                      asOf: controller.lastSync ?? DateTime.now(),
                       finished: branch.finished,
                       disconnect: DisconnectDeviceButton(
                         branch: branch.branch,
@@ -1118,10 +1308,12 @@ class _FinishBranchButtonState extends State<FinishBranchButton> {
 
 class _SectionTile extends StatelessWidget {
   final MonitorSection section;
+  final DateTime asOf;
   final Widget disconnect;
   final bool finished;
   const _SectionTile({
     required this.section,
+    required this.asOf,
     required this.disconnect,
     this.finished = false,
   });
@@ -1131,7 +1323,7 @@ class _SectionTile extends StatelessWidget {
       finished ? PreparationStatus.finished : section.workflowStatus,
     );
     return Container(
-      height: 192,
+      height: 230,
       padding: const EdgeInsets.fromLTRB(11, 12, 11, 10),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1230,6 +1422,28 @@ class _SectionTile extends StatelessWidget {
             '${section.prepared} prepared',
             style: const TextStyle(fontSize: 10, color: Color(0xff65758b)),
           ),
+          const SizedBox(height: 8),
+          _timeLine(
+            'Prep',
+            section.timing.preparationDuration(asOf),
+            section.timing.preparationCompletedAt != null,
+            section.timing.preparationStartedAt != null ||
+                section.started ||
+                section.uploaded > 0,
+          ),
+          const SizedBox(height: 3),
+          _timeLine(
+            'Scan',
+            section.timing.scanDuration(asOf),
+            section.timing.scanCompletedAt != null,
+            section.timing.scanStartedAt != null ||
+                section.timing.syncedScanProducts > 0 ||
+                const [
+                  'working',
+                  'completed',
+                  'stale',
+                ].contains(section.verification['phase']),
+          ),
           const Spacer(),
           Tooltip(
             message: section.verificationLabel,
@@ -1308,6 +1522,34 @@ class _SectionTile extends StatelessWidget {
       ),
     );
   }
+
+  Widget _timeLine(
+    String label,
+    Duration? elapsed,
+    bool done,
+    bool started,
+  ) => Tooltip(
+    message:
+        'Elapsed $label time includes pauses and offline work. Ongoing times use the last update. Not recorded means the start time was not saved.',
+    child: Row(
+      children: [
+        const Icon(Icons.schedule_outlined, size: 12, color: Color(0xff65758b)),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            '$label: ${elapsed == null
+                ? started
+                      ? 'Not recorded'
+                      : 'Not started'
+                : '${(elapsed.inMilliseconds / 60000).toStringAsFixed(1)} min${done ? '' : ' · Ongoing'}'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: Color(0xff526079)),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class BranchExportButton extends StatefulWidget {
