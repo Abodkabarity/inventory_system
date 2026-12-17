@@ -7,6 +7,7 @@ import '../../../core/utils/store_branch_identity_registry.dart';
 import 'picking_monitor_controller.dart';
 import 'picking_monitor_models.dart';
 import 'picking_monitor_page.dart';
+import 'picking_export_folders.dart';
 import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
 import 'correction_save_controller.dart';
@@ -17,11 +18,13 @@ class PickingBranchDialog extends StatefulWidget {
   final String branchName;
   final PickingMonitorController controller;
   final String? initialVerificationCategory;
+  final PickingExportFolders? exportFolders;
   const PickingBranchDialog({
     super.key,
     required this.branchName,
     required this.controller,
     this.initialVerificationCategory,
+    this.exportFolders,
   });
   @override
   State<PickingBranchDialog> createState() => _PickingBranchDialogState();
@@ -557,6 +560,7 @@ class _PickingBranchDialogState extends State<PickingBranchDialog> {
                     BranchExportButton(
                       branch: branch!,
                       controller: widget.controller,
+                      exportFolders: widget.exportFolders,
                     ),
                   ],
                 ],

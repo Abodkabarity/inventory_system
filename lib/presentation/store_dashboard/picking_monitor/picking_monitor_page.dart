@@ -10,6 +10,7 @@ import 'picking_monitor_models.dart';
 import 'picking_monitor_repository.dart';
 import 'picking_branch_dialog.dart';
 import 'picking_excel_save.dart';
+import 'picking_export_folders.dart';
 import 'picking_transfer_workbook.dart';
 import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
@@ -92,9 +93,10 @@ void pickingNotice(BuildContext context, String text, {bool error = false}) {
   );
 }
 
-String pickingError(Object e) =>
-    e is PostgrestException &&
-        (e.code == 'PT409' || e.code == '22023' || e.code == '42501')
+String pickingError(Object e) => e is ExportFolderException
+    ? e.message
+    : e is PostgrestException &&
+          (e.code == 'PT409' || e.code == '22023' || e.code == '42501')
     ? e.message
     : e is TimeoutException
     ? 'Connection timed out. Refresh saved results before trying again.'
@@ -104,11 +106,13 @@ class PickingMonitorPage extends StatefulWidget {
   final String runDate;
   final PickingMonitorRepository? repository;
   final DateTime Function()? clock;
+  final PickingExportFolders? exportFolders;
   const PickingMonitorPage({
     super.key,
     required this.runDate,
     this.repository,
     this.clock,
+    this.exportFolders,
   });
   @override
   State<PickingMonitorPage> createState() => _PickingMonitorPageState();
@@ -117,6 +121,8 @@ class PickingMonitorPage extends StatefulWidget {
 class _PickingMonitorPageState extends State<PickingMonitorPage>
     with WidgetsBindingObserver {
   late final PickingMonitorController controller;
+  PickingExportFolders get folders =>
+      widget.exportFolders ?? PickingExportFolders.shared;
   final search = TextEditingController();
   PreparationStatus? filter;
   bool _exportingTimes = false, _exportingIssues = false;
@@ -128,6 +134,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(folders.load());
     controller = PickingMonitorController(
       widget.repository ??
           SupabasePickingMonitorRepository(Supabase.instance.client),
@@ -162,6 +169,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
         builder: (_) => PickingBranchDialog(
           branchName: branch.branch,
           controller: controller,
+          exportFolders: folders,
           initialVerificationCategory: branch.scanReviews.firstOrNull?.category,
         ),
       );
@@ -248,7 +256,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
     ),
     child: LayoutBuilder(
       builder: (context, size) {
-        final wide = size.maxWidth >= 850;
+        final wide = size.maxWidth >= (folders.isWeb ? 1050 : 850);
         final searchBox = SelectionContainer.disabled(
           child: TextField(
             controller: search,
@@ -289,6 +297,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
           ),
         );
         final actions = <Widget>[
+          if (folders.isWeb) ExportFolderButton(folders: folders),
           SelectionContainer.disabled(
             child: FilledButton.icon(
               key: const ValueKey('export-time-report'),
@@ -365,10 +374,13 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
           children: [
             searchBox,
             const SizedBox(height: 10),
-            for (var i = 0; i < actions.length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              actions[i],
-            ],
+            if (folders.isWeb)
+              Wrap(spacing: 10, runSpacing: 8, children: actions)
+            else
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                actions[i],
+              ],
           ],
         );
       },
@@ -994,6 +1006,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                           branch:
                                               rows[rowIndex * columns + col],
                                           controller: controller,
+                                          exportFolders: folders,
                                           onReview: () => _openBranch(
                                             rows[rowIndex * columns + col],
                                           ),
@@ -1023,11 +1036,13 @@ class _BranchCard extends StatelessWidget {
   final MonitorBranch branch;
   final PickingMonitorController controller;
   final VoidCallback onReview;
+  final PickingExportFolders exportFolders;
   const _BranchCard({
     super.key,
     required this.branch,
     required this.controller,
     required this.onReview,
+    required this.exportFolders,
   });
   @override
   Widget build(BuildContext context) {
@@ -1224,7 +1239,11 @@ class _BranchCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                BranchExportButton(branch: branch, controller: controller),
+                BranchExportButton(
+                  branch: branch,
+                  controller: controller,
+                  exportFolders: exportFolders,
+                ),
               ],
             ),
           ),
@@ -1598,10 +1617,12 @@ class _SectionTile extends StatelessWidget {
 class BranchExportButton extends StatefulWidget {
   final MonitorBranch branch;
   final PickingMonitorController controller;
+  final PickingExportFolders? exportFolders;
   const BranchExportButton({
     super.key,
     required this.branch,
     required this.controller,
+    this.exportFolders,
   });
   @override
   State<BranchExportButton> createState() => _BranchExportButtonState();
@@ -1609,12 +1630,65 @@ class BranchExportButton extends StatefulWidget {
 
 class _BranchExportButtonState extends State<BranchExportButton> {
   bool busy = false;
+  PickingExportFolders get folders =>
+      widget.exportFolders ?? PickingExportFolders.shared;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(folders.load());
+  }
+
+  Future<bool> _normalDownload() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Folder saving is not available'),
+          content: const Text(
+            'Use Chrome or Edge to save into folders automatically. You can download this Excel file normally in this browser.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: pickingPalette.accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Download file'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   Future<void> export(String category) async {
     if (busy) return;
     setState(() => busy = true);
     final branch = widget.branch.branch, date = widget.controller.date;
     final branchDisplayName = widget.branch.displayName;
+    PickingExportDestination? destination;
     try {
+      final fileDate = DateFormat('dd-MM-yyyy').format(DateTime.parse(date));
+      if (!widget.branch.canExport(category)) return;
+      var downloadOnly = false;
+      if (folders.isWeb && !folders.supported) {
+        downloadOnly = await _normalDownload();
+        if (!downloadOnly) return;
+      }
+      // The directory picker/permission must run from this click, before the RPC.
+      destination = await folders.begin(
+        date,
+        branchDisplayName,
+        downloadOnly: downloadOnly,
+      );
+      if (destination == null || !mounted || widget.controller.date != date) {
+        return;
+      }
       final rows = await widget.controller.repository.export(
         branch,
         date,
@@ -1636,64 +1710,143 @@ class _BranchExportButtonState extends State<BranchExportButton> {
         RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
         '_',
       );
-      final saved = await savePickingExcel(
+      final saved = await folders.save(
+        destination,
         bytes,
-        '$name ${category == 'Both' ? 'Medicine and General' : category} $date.xlsx',
+        '$name ${category == 'Both' ? 'Medicine and General' : category} $fileDate.xlsx',
       );
-      if (mounted && saved) pickingNotice(context, 'Excel download started.');
+      if (mounted && saved != null) {
+        pickingNotice(
+          context,
+          destination.download
+              ? 'Excel download started.'
+              : 'Excel saved: $saved',
+        );
+      }
     } catch (e) {
       if (mounted) pickingNotice(context, pickingError(e), error: true);
     } finally {
+      if (destination != null) await folders.end(destination);
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => SelectionContainer.disabled(
-    child: PopupMenuButton<String>(
-      enabled: !busy,
-      tooltip: 'Export verified sections after Store review',
-      onSelected: export,
-      itemBuilder: (_) => ['Medicine', 'General', 'Both']
-          .map(
-            (s) => PopupMenuItem(
-              value: s,
-              enabled: widget.branch.canExport(s),
-              child: Text(s == 'Both' ? 'Medicine + General (one file)' : s),
-            ),
-          )
-          .toList(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-        decoration: BoxDecoration(
-          color: pickingPalette.accent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (busy)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  color: Colors.white,
-                  strokeWidth: 2,
-                ),
-              )
-            else
-              const Icon(Icons.download_rounded, color: Colors.white, size: 18),
-            const SizedBox(width: 6),
-            const Text(
-              'Excel',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: folders,
+    builder: (context, _) => SelectionContainer.disabled(
+      child: PopupMenuButton<String>(
+        enabled: !busy && folders.ready && !folders.busy,
+        tooltip: 'Export verified sections after Store review',
+        onSelected: export,
+        itemBuilder: (_) => ['Medicine', 'General', 'Both']
+            .map(
+              (s) => PopupMenuItem(
+                value: s,
+                enabled: widget.branch.canExport(s),
+                child: Text(s == 'Both' ? 'Medicine + General (one file)' : s),
               ),
+            )
+            .toList(),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          decoration: BoxDecoration(
+            color: pickingPalette.accent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                    strokeWidth: 2,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.download_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              const SizedBox(width: 6),
+              const Text(
+                'Excel',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              const Icon(Icons.expand_more, color: Colors.white, size: 16),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ExportFolderButton extends StatelessWidget {
+  final PickingExportFolders folders;
+  const ExportFolderButton({super.key, required this.folders});
+  Future<void> choose(BuildContext context) async {
+    try {
+      if (!folders.supported) {
+        throw const ExportFolderException(
+          'unsupported',
+          'Automatic folder saving needs Chrome or Edge. Excel downloads are still available.',
+        );
+      }
+      if (await folders.choose() && context.mounted) {
+        pickingNotice(
+          context,
+          'Export folder saved: ${folders.folderName}/Daily Orders',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) pickingNotice(context, pickingError(e), error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: folders,
+    builder: (context, _) => SelectionContainer.disabled(
+      child: Tooltip(
+        message: folders.error.isNotEmpty
+            ? folders.error
+            : folders.folderName.isEmpty
+            ? 'Choose a location once. Daily Orders will be created inside it.'
+            : 'Save to ${folders.folderName}/Daily Orders. Click to change the location.',
+        child: OutlinedButton.icon(
+          key: const ValueKey('change-export-folder'),
+          onPressed: !folders.ready || folders.busy
+              ? null
+              : () => choose(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xff513a76),
+            backgroundColor: Colors.white,
+            side: const BorderSide(color: Color(0xffcec3e5)),
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
             ),
-            const Icon(Icons.expand_more, color: Colors.white, size: 16),
-          ],
+            textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          icon: const Icon(Icons.drive_file_move_outline, size: 20),
+          label: Text(
+            folders.folderName.isEmpty
+                ? 'Choose export folder'
+                : 'Change export folder',
+          ),
         ),
       ),
     ),

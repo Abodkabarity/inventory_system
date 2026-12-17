@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>Local export folder regression</title>
+<pre id="result">Running</pre>
+<script>
+(async () => {
+  const report = {passed:false,checks:[]};
+  const check = (value, message) => { if(!value) throw new Error(message); report.checks.push(message); };
+  const load = src => new Promise((resolve,reject) => { const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=reject;document.head.append(s); });
+  try {
+    const sandbox = await navigator.storage.getDirectory();
+    const root = await sandbox.getDirectoryHandle('Chosen root',{create:true});
+    let picks=0;
+    window.showDirectoryPicker=async () => {picks++;return root;};
+    await load('../web/picking_export_folders.js');
+    await pickingExportFolders.load();
+    // Remove only this origin's remembered test choice, keeping native API storage.
+    const chosen = await pickingExportFolders.choose();
+    check(chosen.ok && chosen.name==='Chosen root','native handle saved to IndexedDB');
+    let first=await pickingExportFolders.begin('2026-12-17','SAMA');
+    const bytes=new Uint8Array(await (await fetch('../assets/templates/TransferItemsPage.xlsx')).arrayBuffer());
+    let saved=await pickingExportFolders.save(first.ticket,bytes,'SAMA Medicine 17-12-2026.xlsx');
+    check(saved.ok,'native directory/file write closes successfully');
+    await pickingExportFolders.end(first.ticket);
+    const daily=await root.getDirectoryHandle('Daily Orders');
+    const date=await daily.getDirectoryHandle('17-12-2026');
+    const branch=await date.getDirectoryHandle('SAMA');
+    const data=await (await (await branch.getFileHandle(saved.name)).getFile()).arrayBuffer();
+    check(data.byteLength===bytes.length && new Uint8Array(data).every((v,i)=>v===bytes[i]),'XLSX bytes preserved exactly');
+    await load('../web/picking_export_folders.js?reload=1');
+    const restored=await pickingExportFolders.load();
+    check(restored.name==='Chosen root','native FileSystemDirectoryHandle structured-clones and restores');
+    first=await pickingExportFolders.begin('2026-12-17','SAMA');
+    saved=await pickingExportFolders.save(first.ticket,bytes,'SAMA Medicine 17-12-2026.xlsx');
+    check(saved.ok && /\(\d+\)\.xlsx$/.test(saved.name),'existing file is versioned rather than overwritten');
+    await pickingExportFolders.end(first.ticket);
+    check(picks===1,'restored destination needs no new picker');
+    await load('../outputs/export_folders_20261217/probe.js');
+    for(let i=0;i<300 && !window.pickingFolderDartResult;i++) await new Promise(r=>setTimeout(r,20));
+    const dart=JSON.parse(window.pickingFolderDartResult || '{}');
+    check(dart.passed===true,'compiled Dart bridge handles native promises and typed Excel bytes: '+JSON.stringify(dart));
+    const interop=await date.getDirectoryHandle('Dart interop');
+    const dartName=dart.path.split('/').pop();
+    const dartBytes=new Uint8Array(await (await (await interop.getFileHandle(dartName)).getFile()).arrayBuffer());
+    check(dartBytes.join(',')==='80,75,3,4,0,255','Dart Uint8List reaches native writer without conversion loss');
+    report.passed=true;
+  } catch(error) {report.error=String(error);}
+  window.folderBrowserReport=report;
+  document.getElementById('result').textContent=JSON.stringify(report,null,2);
+})();
+</script>
