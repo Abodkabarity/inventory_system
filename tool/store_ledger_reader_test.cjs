@@ -50,6 +50,21 @@ server.listen(0,'127.0.0.1',async()=>{
   }
   console.log('Canonical rows SHA256',crypto.createHash('sha256').update(data.rows).digest('hex'));
   console.log('PASS file selection and browser worker',data.count,data.products,data.batches,data.totals,Date.now()-t,'ms');
+  // The real file chooser must retain leading/trailing/internal spaces in
+  // batch identifiers. Do not let numeric quantity normalization touch them.
+  {
+    const z=await JSZip.loadAsync(raw);
+    const source=await z.file('xl/sharedStrings.xml').async('string');
+    const parts=source.match(/<si>[\s\S]*?<\/si>/g);
+    const firstBatch=sheet.match(/<c r="F2"[^>]*t="s"[^>]*><v>(\d+)<\/v>/);
+    assert.ok(firstBatch);
+    z.file('xl/sharedStrings.xml',source.replace(parts[Number(firstBatch[1])],
+      '<si><t xml:space="preserve"> 000042 A </t></si>'));
+    const reply=await read(await z.generateAsync({type:'nodebuffer',compression:'DEFLATE'}));
+    assert.ok(!reply.error,reply.error);
+    assert.equal(JSON.parse(reply.rows)[0][5],' 000042 A ');
+    console.log('PASS import retains exact batch spaces and leading zeroes');
+  }
   assert.ok((await read(Buffer.from('corrupt'))).error);
   for(const [which,from,to,error] of [['sharedStrings','Actual Qty','Fake',/Incorrect columns/],
     ['sharedStrings','Actual Qty','Reserved',/Incorrect columns/],

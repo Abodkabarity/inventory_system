@@ -14,6 +14,7 @@ import 'picking_branch_dialog.dart';
 import 'picking_excel_save.dart';
 import 'picking_export_folders.dart';
 import 'picking_transfer_workbook.dart';
+import 'transfer_export_row.dart';
 import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
 import 'picking_time_report.dart';
@@ -1242,7 +1243,7 @@ class _FinishBranchButtonState extends State<FinishBranchButton> {
           surfaceTintColor: Colors.transparent,
           title: const Text('Finish branch?'),
           content: Text(
-            'Confirm that you have exported the required Excel files for ${widget.branch.displayName}. The branch will be marked Completed & Exported.',
+            'Confirm that you have uploaded all Excel files for ${widget.branch.displayName} to ERP. The branch will be marked Completed & Exported. Its stock reservations will stop counting after a newer stock report is imported.',
           ),
           actions: [
             TextButton(
@@ -1652,11 +1653,57 @@ class _BranchExportButtonState extends State<BranchExportButton> {
       if (destination == null || !mounted || widget.controller.date != date) {
         return;
       }
-      final rows = await widget.controller.repository.export(
-        branch,
-        date,
-        category,
-      );
+      var rows = <TransferExportRow>[];
+      final excluded = <String>{};
+      while (true) {
+        try {
+          final repo = widget.controller.repository;
+          rows = excluded.isEmpty
+              ? await repo.export(branch, date, category)
+              : await (repo as PartialTransferExportRepository).exportExcluding(
+                  branch,
+                  date,
+                  category,
+                  excluded.toList(),
+                );
+          break;
+        } catch (e) {
+          final missing = stockShortages(e);
+          if (missing.isEmpty) rethrow;
+          if (!mounted || widget.controller.date != date) return;
+          final action = await showDialog<StockShortageAction>(
+            context: context,
+            builder: (_) => StockShortageDialog(
+              rows: missing,
+              canImport:
+                  kIsWeb &&
+                  widget.controller.repository is StockImportRepository,
+              canExclude:
+                  widget.controller.repository
+                      is PartialTransferExportRepository,
+              previouslyExcluded: excluded.length,
+            ),
+          );
+          if (!mounted || widget.controller.date != date) return;
+          if (action == StockShortageAction.importStock) {
+            await _importStock(context, widget.controller);
+            return;
+          }
+          if (action != StockShortageAction.exportExcluding) return;
+          final codes = missing
+              .map((r) => r['code'])
+              .whereType<String>()
+              .toSet();
+          if (codes.isEmpty ||
+              codes.any((s) => s.trim().isEmpty) ||
+              excluded.containsAll(codes)) {
+            throw const FormatException(
+              'Products changed. Close this message and export again.',
+            );
+          }
+          excluded.addAll(codes);
+        }
+      }
       if (!mounted || widget.controller.date != date) return;
       if (rows.isEmpty) {
         pickingNotice(context, 'No positive prepared Qty to export.');
@@ -1676,34 +1723,19 @@ class _BranchExportButtonState extends State<BranchExportButton> {
       final saved = await folders.save(
         destination,
         bytes,
-        '$name ${category == 'Both' ? 'Medicine and General' : category} $fileDate.xlsx',
+        '$name ${category == 'Both' ? 'Medicine and General' : category} $fileDate${excluded.isEmpty ? '' : ' Partial'}.xlsx',
       );
       if (mounted && saved != null) {
         pickingNotice(
           context,
           destination.download
-              ? 'Excel download started.'
-              : 'Excel saved: $saved',
+              ? 'Excel download started.${excluded.isEmpty ? '' : ' ${excluded.length} products excluded.'}'
+              : 'Excel saved: $saved${excluded.isEmpty ? '' : ' (${excluded.length} products excluded)'}',
         );
       }
     } catch (e) {
       if (!mounted) return;
-      final missing = stockShortages(e);
-      if (missing.isEmpty) {
-        pickingNotice(context, pickingError(e), error: true);
-      } else {
-        final import = await showDialog<bool>(
-          context: context,
-          builder: (_) => StockShortageDialog(
-            rows: missing,
-            canImport:
-                kIsWeb && widget.controller.repository is StockImportRepository,
-          ),
-        );
-        if (import == true && mounted) {
-          await _importStock(context, widget.controller);
-        }
-      }
+      pickingNotice(context, pickingError(e), error: true);
     } finally {
       if (destination != null) await folders.end(destination);
       if (mounted) setState(() => busy = false);

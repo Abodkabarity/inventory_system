@@ -323,13 +323,19 @@ List<Map<String, dynamic>> stockShortages(Object exception) {
   return const [];
 }
 
+enum StockShortageAction { importStock, exportExcluding }
+
 class StockShortageDialog extends StatelessWidget {
   final List<Map<String, dynamic>> rows;
   final bool canImport;
+  final bool canExclude;
+  final int previouslyExcluded;
   const StockShortageDialog({
     super.key,
     required this.rows,
     required this.canImport,
+    this.canExclude = false,
+    this.previouslyExcluded = 0,
   });
   @override
   Widget build(BuildContext context) => Dialog(
@@ -356,6 +362,18 @@ class StockShortageDialog extends StatelessWidget {
             Text(
               '${rows.length} products need stock. No transfer was saved. Quantities are in BOX.',
             ),
+            if (canExclude) ...[
+              const SizedBox(height: 10),
+              Text(
+                previouslyExcluded == 0
+                    ? 'Export the other products without those listed below. Preparation and scan counts will stay saved.'
+                    : 'Earlier exclusions will stay excluded from this file. You can also exclude the products below.',
+                style: const TextStyle(
+                  color: _ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Flexible(
               child: SelectionArea(
@@ -404,20 +422,31 @@ class StockShortageDialog extends StatelessWidget {
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 12,
+              runSpacing: 10,
               children: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context, false),
+                  onPressed: () => Navigator.pop(context),
                   child: const Text('Close'),
                 ),
                 if (canImport)
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        Navigator.pop(context, StockShortageAction.importStock),
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Import latest stock'),
+                  ),
+                if (canExclude)
                   FilledButton.icon(
-                    onPressed: () => Navigator.pop(context, true),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      StockShortageAction.exportExcluding,
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: _teal,
                       foregroundColor: Colors.white,
                     ),
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Import latest stock'),
+                    icon: const Icon(Icons.download_outlined),
+                    label: const Text('Export without these products'),
                   ),
               ],
             ),

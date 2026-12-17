@@ -112,7 +112,7 @@ void main() {
       await t.tap(ready);
       await t.pumpAndSettle();
       expect(
-        find.textContaining('Confirm that you have exported'),
+        find.textContaining('Confirm that you have uploaded all Excel files'),
         findsOneWidget,
       );
       await t.tap(find.text('Cancel'));

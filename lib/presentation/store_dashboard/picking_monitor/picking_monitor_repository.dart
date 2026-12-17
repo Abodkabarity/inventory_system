@@ -12,6 +12,15 @@ abstract class BranchFinishRepository {
   Future<void> finishBranch(String branch, String date);
 }
 
+abstract class PartialTransferExportRepository {
+  Future<List<TransferExportRow>> exportExcluding(
+    String branch,
+    String date,
+    String category,
+    List<String> excluded,
+  );
+}
+
 abstract interface class StockImportRepository {
   Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params);
 }
@@ -60,7 +69,8 @@ class SupabasePickingMonitorRepository
         StockImportRepository,
         VerificationReviewRepository,
         PickingIssuesReportRepository,
-        BranchFinishRepository {
+        BranchFinishRepository,
+        PartialTransferExportRepository {
   @override
   Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params) async {
     _account();
@@ -232,6 +242,37 @@ class SupabasePickingMonitorRepository
     return List<Map<String, dynamic>>.from(
       j['rows'] as List,
     ).map(TransferExportRow.fromJson).toList();
+  }
+
+  @override
+  Future<List<TransferExportRow>> exportExcluding(
+    String branch,
+    String date,
+    String category,
+    List<String> excluded,
+  ) async {
+    final codes = excluded.toSet().toList()..sort();
+    final j = await _rpc('store_pick_transfer_export_excluding', {
+      'p_branch': branch,
+      'p_date': date,
+      'p_category': category,
+      'p_excluded': codes,
+    });
+    if (j['branch'] != branch ||
+        j['movement_date'] != date ||
+        j['category'] != category ||
+        j['excluded_products'] is! List ||
+        (j['excluded_products'] as List).length != codes.length ||
+        !(j['excluded_products'] as List).toSet().containsAll(codes)) {
+      throw const FormatException('Export scope changed.');
+    }
+    final rows = List<Map<String, dynamic>>.from(
+      j['rows'] as List,
+    ).map(TransferExportRow.fromJson).toList();
+    if (rows.any((r) => codes.contains(r.itemCode))) {
+      throw const FormatException('Excluded products are still in the file.');
+    }
+    return rows;
   }
 
   @override
