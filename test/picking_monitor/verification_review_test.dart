@@ -512,7 +512,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(find.text('1 section(s) need scan review'), findsOneWidget);
+      expect(find.text('1 section needs scan review'), findsOneWidget);
       expect(repo.itemLoads, 0);
       expect(repo.branches.single.canExport('General'), false);
       await t.drag(find.byType(CustomScrollView).first, const Offset(0, -350));

@@ -234,7 +234,8 @@ class MonitorBranch {
 class MonitorSnapshot {
   final DateTime serverTime;
   final List<MonitorBranch> branches;
-  const MonitorSnapshot(this.serverTime, this.branches);
+  final DateTime? stockUpdatedAt;
+  const MonitorSnapshot(this.serverTime, this.branches, {this.stockUpdatedAt});
 }
 
 class MonitorItem {

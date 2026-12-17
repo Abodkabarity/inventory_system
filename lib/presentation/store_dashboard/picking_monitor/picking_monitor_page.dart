@@ -1,5 +1,7 @@
 import 'disconnect_device_button.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'stock_import_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +18,7 @@ import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
 import 'picking_time_report.dart';
 import 'picking_issues_report.dart';
+import 'picking_order_summary.dart';
 
 const pickingPalette = DashboardPalette(
   header: [Color(0xff302044), Color(0xff634081), Color(0xff211a38)],
@@ -102,6 +105,23 @@ String pickingError(Object e) => e is ExportFolderException
     ? 'Connection timed out. Refresh saved results before trying again.'
     : 'Could not complete this request. Check your connection and refresh.';
 
+Future<void> _importStock(
+  BuildContext context,
+  PickingMonitorController controller,
+) async {
+  final repo = controller.repository;
+  if (repo is! StockImportRepository) return;
+  final saved = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        StockImportDialog(repository: repo as StockImportRepository),
+  );
+  if (saved != true || controller.disposed) return;
+  if (context.mounted) pickingNotice(context, 'Stock updated successfully.');
+  await controller.refresh();
+}
+
 class PickingMonitorPage extends StatefulWidget {
   final String runDate;
   final PickingMonitorRepository? repository;
@@ -127,7 +147,8 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
   PreparationStatus? filter;
   bool _exportingTimes = false, _exportingIssues = false;
   Timer? _cycleTimer;
-  bool _followCurrent = true, _reviewOpen = false, _scanReviewsOnly = false;
+  bool _followCurrent = true, _reviewOpen = false;
+  OrderAlert? _alert;
   DateTime get _instant => (widget.clock ?? DateTime.now)();
   PickingWorkCycle get _cycle => PickingWorkCycle.at(_instant);
   @override
@@ -256,7 +277,16 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
     ),
     child: LayoutBuilder(
       builder: (context, size) {
-        final wide = size.maxWidth >= (folders.isWeb ? 1050 : 850);
+        final showStock =
+            kIsWeb && controller.repository is StockImportRepository;
+        final wide =
+            size.maxWidth >=
+                (showStock
+                    ? 1320
+                    : folders.isWeb
+                    ? 1050
+                    : 850) &&
+            MediaQuery.textScalerOf(context).scale(14) <= 14;
         final searchBox = SelectionContainer.disabled(
           child: TextField(
             controller: search,
@@ -298,6 +328,44 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
         );
         final actions = <Widget>[
           if (folders.isWeb) ExportFolderButton(folders: folders),
+          if (showStock)
+            SelectionContainer.disabled(
+              child: OutlinedButton.icon(
+                key: const ValueKey('import-stock'),
+                onPressed: () => _importStock(context, controller),
+                icon: const Icon(Icons.upload_file_rounded, size: 21),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xff086873),
+                  side: const BorderSide(color: Color(0xff9acccb)),
+                  minimumSize: const Size(0, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                label: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Import STK Ledger Batch',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (controller.stockUpdatedAt case final t?)
+                      Text(
+                        'Updated ${stockTime(t)} UAE',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xff476366),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           SelectionContainer.disabled(
             child: FilledButton.icon(
               key: const ValueKey('export-time-report'),
@@ -552,7 +620,9 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                 .where(
                   (b) =>
                       (filter == null || b.status == filter) &&
-                      (!_scanReviewsOnly || b.scanReviews.isNotEmpty) &&
+                      (_alert != OrderAlert.reviews ||
+                          b.scanReviews.isNotEmpty) &&
+                      (_alert != OrderAlert.disconnected || b.disconnected) &&
                       (term.isEmpty ||
                           '${b.displayName} ${b.sections.expand((s) => s.names).join(' ')}'
                               .toLowerCase()
@@ -738,10 +808,10 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                                           ],
                                           small: true,
                                           selected:
-                                              filter == s && !_scanReviewsOnly,
+                                              filter == s && _alert == null,
                                           onTap: () => setState(() {
                                             filter = filter == s ? null : s;
-                                            _scanReviewsOnly = false;
+                                            _alert = null;
                                             if (s == null) search.clear();
                                           }),
                                           keyPrefix: 'picking-metric',
@@ -752,78 +822,55 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                             ),
                             const SizedBox(height: 18),
                             _reportToolbar(),
-                            if (filter != null ||
-                                _scanReviewsOnly ||
-                                !_followCurrent) ...[
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  if (filter != null)
-                                    SelectionContainer.disabled(
-                                      child: InputChip(
-                                        label: Text(preparationLabel(filter!)),
-                                        onDeleted: () =>
-                                            setState(() => filter = null),
-                                      ),
-                                    ),
-                                  if (_scanReviewsOnly)
-                                    SelectionContainer.disabled(
-                                      child: InputChip(
-                                        label: const Text('Scan reviews only'),
-                                        onDeleted: () => setState(
-                                          () => _scanReviewsOnly = false,
-                                        ),
-                                      ),
-                                    ),
-                                  if (!_followCurrent)
-                                    SelectionContainer.disabled(
-                                      child: TextButton.icon(
-                                        onPressed: () {
-                                          _followCurrent = true;
-                                          _syncCycle();
-                                        },
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: Colors.black,
-                                        ),
-                                        icon: const Icon(
-                                          Icons.today_outlined,
-                                          size: 18,
-                                        ),
-                                        label: const Text('Current cycle'),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Submitted branch orders. Each section has its own preparer and progress.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              PickingWorkCycle.forOrderDate(
+                            PickingOrderSummary(
+                              reviewCount: controller.branches
+                                  .expand((b) => b.scanReviews)
+                                  .length,
+                              disconnected: [
+                                for (final branch in controller.branches)
+                                  if (branch.disconnected)
+                                    "${branch.displayName} · ${branch.sections.where((s) => s.disconnected).map((s) => s.category).join(' & ')}",
+                              ],
+                              visibleCount: filtered.length,
+                              totalCount: controller.branches.length,
+                              cycle: PickingWorkCycle.forOrderDate(
                                 controller.date,
                               ).label,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xff65758b),
-                              ),
-                            ),
-                            if (controller.branches.any((b) => b.disconnected))
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: PickingBadge(
-                                  '${controller.branches.where((b) => b.disconnected).length} branch(es) with a lost picker connection',
-                                  const Color(0xffb3261e),
+                              selected: _alert,
+                              filterLabel: switch (_alert) {
+                                OrderAlert.reviews => 'Scan reviews only',
+                                OrderAlert.disconnected => 'Disconnected',
+                                null =>
+                                  filter == null
+                                      ? null
+                                      : preparationLabel(filter!),
+                              },
+                              filterColor: switch (_alert) {
+                                OrderAlert.reviews => const Color(0xffb42331),
+                                OrderAlert.disconnected => const Color(
+                                  0xff995006,
                                 ),
-                              ),
+                                null =>
+                                  filter == null
+                                      ? pickingPalette.accent
+                                      : preparationColor(filter!),
+                              },
+                              onSelect: (alert) => setState(() {
+                                _alert = _alert == alert ? null : alert;
+                                filter = null;
+                                search.clear();
+                              }),
+                              onClear: () => setState(() {
+                                _alert = null;
+                                filter = null;
+                              }),
+                              onCurrentCycle: _followCurrent
+                                  ? null
+                                  : () {
+                                      _followCurrent = true;
+                                      _syncCycle();
+                                    },
+                            ),
                             if (controller.error.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 12),
@@ -855,90 +902,6 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                     ],
                   ),
                 ),
-                if (controller.branches.any((b) => b.scanReviews.isNotEmpty))
-                  SliverToBoxAdapter(
-                    child: Container(
-                      margin: EdgeInsets.fromLTRB(
-                        narrow ? 16 : 24,
-                        0,
-                        narrow ? 16 : 24,
-                        18,
-                      ),
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: const Color(0xfffff1ef),
-                        border: Border.all(color: const Color(0xfff1b7ae)),
-                        borderRadius: BorderRadius.circular(17),
-                      ),
-                      child: Wrap(
-                        spacing: 20,
-                        runSpacing: 14,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.warning_amber_rounded,
-                            color: Color(0xffb3261e),
-                            size: 30,
-                          ),
-                          SizedBox(
-                            width: narrow
-                                ? (box.maxWidth - 104)
-                                      .clamp(150, 500)
-                                      .toDouble()
-                                : 480,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${controller.branches.expand((b) => b.scanReviews).length} section(s) need scan review',
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xff9e211b),
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                const Text(
-                                  'Excel is locked. Review missing products, unreadable barcodes and quantity differences, then approve the section.',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Color(0xff66352e),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SelectionContainer.disabled(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xffb3261e),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 17,
-                                ),
-                              ),
-                              onPressed: () => setState(() {
-                                _scanReviewsOnly = !_scanReviewsOnly;
-                                filter = null;
-                                search.clear();
-                              }),
-                              icon: Icon(
-                                _scanReviewsOnly
-                                    ? Icons.view_list_outlined
-                                    : Icons.fact_check_outlined,
-                              ),
-                              label: Text(
-                                _scanReviewsOnly
-                                    ? 'Show all branches'
-                                    : 'Show scan reviews',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 if (controller.loading)
                   const SliverFillRemaining(
                     child: Center(child: CircularProgressIndicator()),
@@ -1724,7 +1687,23 @@ class _BranchExportButtonState extends State<BranchExportButton> {
         );
       }
     } catch (e) {
-      if (mounted) pickingNotice(context, pickingError(e), error: true);
+      if (!mounted) return;
+      final missing = stockShortages(e);
+      if (missing.isEmpty) {
+        pickingNotice(context, pickingError(e), error: true);
+      } else {
+        final import = await showDialog<bool>(
+          context: context,
+          builder: (_) => StockShortageDialog(
+            rows: missing,
+            canImport:
+                kIsWeb && widget.controller.repository is StockImportRepository,
+          ),
+        );
+        if (import == true && mounted) {
+          await _importStock(context, widget.controller);
+        }
+      }
     } finally {
       if (destination != null) await folders.end(destination);
       if (mounted) setState(() => busy = false);

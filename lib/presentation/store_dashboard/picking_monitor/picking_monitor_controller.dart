@@ -18,6 +18,7 @@ class PickingMonitorController extends ChangeNotifier {
   int _epoch = 0;
   List<MonitorBranch> branches = [];
   DateTime? lastSync;
+  DateTime? stockUpdatedAt;
   StreamSubscription<MonitorSignal>? _subscription;
   Timer? _debounce, _expiry;
   Future<void> start(String selectedDate) async {
@@ -86,6 +87,7 @@ class PickingMonitorController extends ChangeNotifier {
       final snapshot = await repository.load(date);
       if (disposed || epoch != _epoch) return;
       branches = snapshot.branches;
+      stockUpdatedAt = snapshot.stockUpdatedAt;
       lastSync = snapshot.serverTime.toLocal();
       error = '';
       _expiry?.cancel();

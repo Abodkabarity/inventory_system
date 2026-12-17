@@ -12,6 +12,10 @@ abstract class BranchFinishRepository {
   Future<void> finishBranch(String branch, String date);
 }
 
+abstract interface class StockImportRepository {
+  Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params);
+}
+
 abstract class PickingIssuesReportRepository {
   Future<Map<String, dynamic>> issuesReport(String date);
 }
@@ -53,9 +57,20 @@ abstract class PickingMonitorRepository {
 class SupabasePickingMonitorRepository
     implements
         PickingMonitorRepository,
+        StockImportRepository,
         VerificationReviewRepository,
         PickingIssuesReportRepository,
         BranchFinishRepository {
+  @override
+  Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params) async {
+    _account();
+    final data = await client
+        .rpc('store_pick_stock_import', params: params)
+        .timeout(Duration(seconds: params['p_action'] == 'publish' ? 90 : 20));
+    _account();
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   @override
   Future<Map<String, dynamic>> issuesReport(String date) async {
     final data = Map<String, dynamic>.from(
@@ -166,6 +181,9 @@ class SupabasePickingMonitorRepository
     return MonitorSnapshot(
       DateTime.parse(j['server_time'] as String),
       rows.map(MonitorBranch.fromJson).toList(),
+      stockUpdatedAt: DateTime.tryParse(
+        j['stock_updated_at']?.toString() ?? '',
+      ),
     );
   }
 
