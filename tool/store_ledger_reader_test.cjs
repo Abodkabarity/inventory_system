@@ -9,10 +9,11 @@ const crypto=require('node:crypto');
 const raw=fs.readFileSync(process.argv[2]);
 const root=path.resolve(__dirname,'..','web');
 const server=http.createServer((req,res)=>{
-  if(req.url==='/')return res.end('<script src="picking_ledger.js"></script><button onclick="window.reply=pickStoreLedger()">Choose</button>');
-  if(!/^\/(vendor\/)?[\w.-]+\.js$/.test(req.url)){res.statusCode=404;return res.end();}
+  const pathname=new URL(req.url,'http://localhost').pathname;
+  if(pathname==='/')return res.end('<script src="picking_ledger.js?v=2"></script><button onclick="window.reply=pickStoreLedger()">Choose</button>');
+  if(!/^\/(vendor\/)?[\w.-]+\.js$/.test(pathname)){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type','application/javascript');
-  res.end(fs.readFileSync(path.join(root,req.url)));
+  res.end(fs.readFileSync(path.join(root,pathname)));
 });
 server.listen(0,'127.0.0.1',async()=>{
  let browser;
@@ -25,26 +26,42 @@ server.listen(0,'127.0.0.1',async()=>{
     const choose=page.waitForEvent('filechooser');
     await page.click('button');
     await (await choose).setFiles({name:'store.xlsx',mimeType:'application/octet-stream',buffer:bytes});
-    return page.evaluate(async()=>{
-      const r=await window.reply;
-      delete r.rows;
-      return r;
-    });
+    return page.evaluate(()=>window.reply);
   };
   const t=Date.now();
   const data=await read(raw);
   assert.ok(!data.error,data.error);
   assert.equal(data.hash,crypto.createHash('sha256').update(raw).digest('hex'));
+  const rows=JSON.parse(data.rows);
+  const sheet=await (await JSZip.loadAsync(raw)).file('xl/worksheets/sheet0.xml').async('string');
+  const range=sheet.match(/<dimension ref="(A1:([MO])\d+)"/);
+  const manual=range[2]==='O';
+  const qtyCell=manual?'H2':'J2';
+  const qty=sheet.match(new RegExp('(<c r="'+qtyCell+'"[^>]*><v>)([^<]+)</v>'));
+  assert.equal(rows.length,data.count);
+  assert.equal(rows[0][9],qty[2]);
+  assert.ok(rows.every(r=>r.length===13 && r[0]==='STORE'));
+  if(manual)assert.ok(rows.every(r=>r[7]===null && r[8]===null));
+  if(manual){
+    for(const match of sheet.matchAll(/<c r="G(\d+)"[^>]*><v>1<\/v><\/c>/g)){
+      const r=rows[Number(match[1])-2];
+      assert.equal(r[6],r[5]?'1900-01-01':null);
+    }
+  }
+  console.log('Canonical rows SHA256',crypto.createHash('sha256').update(data.rows).digest('hex'));
   console.log('PASS file selection and browser worker',data.count,data.products,data.batches,data.totals,Date.now()-t,'ms');
   assert.ok((await read(Buffer.from('corrupt'))).error);
-  for(const [which,from,to] of [['sharedStrings','Actual Qty','Fake'],['sharedStrings','STORE','BRANCH'],
-    ['worksheets/sheet0','A1:M'+(data.count+1),'A1:M10'],['worksheets/sheet0','<v>26.00000000</v>','<v>17</v>']]){
+  for(const [which,from,to,error] of [['sharedStrings','Actual Qty','Fake',/Incorrect columns/],
+    ['sharedStrings','Actual Qty','Reserved',/Incorrect columns/],
+    ['sharedStrings','STORE','BRANCH',/not for STORE/],
+    ['worksheets/sheet0',range[1],'A1:'+range[2]+'10',/incomplete/],
+    ['worksheets/sheet0',qty[0],qty[1]+(Number(qty[2])===0?'1':'0')+'</v>',/Actual Qty does not match/]]){
     const z=await JSZip.loadAsync(raw), key='xl/'+which+'.xml';
     const src=await z.file(key).async('string');
     assert.ok(src.includes(from));
     z.file(key,src.replace(from,to));
     const result=await read(await z.generateAsync({type:'nodebuffer',compression:'DEFLATE'}));
-    assert.ok(result.error,from);
+    assert.match(result.error,error);
     console.log('PASS rejected',result.error);
   }
  }catch(e){console.error(e);process.exitCode=1;}finally{await browser?.close();server.close();}

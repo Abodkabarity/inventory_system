@@ -8,6 +8,17 @@ function check(ok, message = 'Invalid workbook. Choose the original ERP batch re
   if (!ok) throw new Invalid(message);
 }
 
+// Manual ERP downloads replace the two categories with warehouse and cost
+// columns. Only send the 13 fields understood by store_pick_stock_import.
+const manualHeaders = headers.filter(h=>h!=='Category' && h!=='Sub Category')
+  .concat(['Main WH Qty','Other WH Qty','Unit Cost','Total Cost']);
+const columnError = 'Incorrect columns. Choose the STORE Stock Ledger report with By Batch enabled.';
+function columnMap(cells) {
+  const expected = cells.length===headers.length ? headers : manualHeaders;
+  check(cells.length===expected.length && expected.every(h=>cells.includes(h)), columnError);
+  return headers.map(h=>cells.indexOf(h));
+}
+
 // Fail closed on corrupt XML even if the damaged cell is still valid text.
 const crcTable = Uint32Array.from({length:256}, (_,v)=>{
   for(let i=0;i<8;i++) v=(v>>>1)^((v&1)?0xedb88320:0);
@@ -104,16 +115,23 @@ async function read(file) {
   }, t=>{if(reading) current+=t;});
 
   const rows=[], items=new Set(), batches=new Set(), totals=[0n,0n,0n,0n];
-  let expected=0, row=0, cells, type, index, value, inValue=false;
+  let expected=0, width=0, columns, row=0, cells, type, index, value, inValue=false;
   parse(await xml(sheets[0].name), (tag,a)=>{
-    if(tag==='dimension') expected=Number(/^A1:M(\d+)$/.exec(a.ref)?.[1]);
+    if(tag==='dimension') {
+      const range=/^A1:([A-Z])(\d+)$/.exec(a.ref);
+      check(range && !width && !row, columnError);
+      width=range[1].charCodeAt(0)-64;
+      check(width===headers.length || width===manualHeaders.length, columnError);
+      expected=Number(range[2]);
+    }
     if(tag==='row') {
       check(+a.r===++row && row<=100001, 'The report has missing rows or is too large.');
-      cells=Array(13).fill(null);
+      cells=Array(width).fill(null);
     }
     if(tag==='c') {
-      check(/^[A-M]\d+$/.test(a.r) && Number(a.r.slice(1))===row);
+      check(/^[A-Z]\d+$/.test(a.r) && Number(a.r.slice(1))===row);
       index=a.r.charCodeAt(0)-65;
+      check(index<width, columnError);
       type=a.t;
       check(!type || type==='n' || type==='s');
       value='';
@@ -130,12 +148,16 @@ async function read(file) {
     }
     if(tag!=='row') return;
     if(row===1){
-      check(headers.every((h,i)=>cells[i]===h),'Incorrect columns. Choose STK Ledger Batch with By Batch enabled.');
+      columns=columnMap(cells);
       return;
     }
+    cells=columns.map(i=>i<0 ? null : cells[i]);
     check(cells[0]==='STORE','Row '+row+' is not for STORE.');
     check(cells[1]?.trim() && cells[4]?.trim(),'Missing product information on row '+row+'.');
-    cells[6]=expiry(cells[6],row);
+    // In the warehouse layout ERP uses Excel serial 1 for the blank date
+    // of an unbatched item. Never clear the expiry of a numbered batch.
+    const noBatchDate=width===manualHeaders.length && !cells[5] && cells[6]==='1';
+    cells[6]=noBatchDate ? null : expiry(cells[6],row);
     const nums=cells.slice(9).map(v=>decimal(v,row));
     check(nums[0]-nums[1]+nums[2]===nums[3],'Actual Qty does not match on row '+row+'.');
     nums.forEach((n,i)=>{totals[i]+=n; cells[9+i]=cells[9+i].replaceAll(',','').trim();});

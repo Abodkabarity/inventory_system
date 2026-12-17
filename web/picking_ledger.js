@@ -17,7 +17,7 @@ window.pickStoreLedger = () => new Promise((resolve) => {
       resolve(result);
     };
     try {
-      worker = new Worker(new URL('picking_ledger_worker.js', document.baseURI));
+      worker = new Worker(new URL('picking_ledger_worker.js?v=2', document.baseURI));
       timer = setTimeout(() => finish({error: 'File check timed out. Download a new report.'}), 45000);
       worker.onerror = () => finish({error: 'Could not start the file reader. Refresh the page.'});
       worker.onmessage = event => finish(event.data);
