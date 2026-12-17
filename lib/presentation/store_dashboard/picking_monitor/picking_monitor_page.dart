@@ -1638,7 +1638,7 @@ class _BranchExportButtonState extends State<BranchExportButton> {
       );
       final saved = await savePickingExcel(
         bytes,
-        '$name ${category == 'Both' ? 'Medicine and General' : category}.xlsx',
+        '$name ${category == 'Both' ? 'Medicine and General' : category} $date.xlsx',
       );
       if (mounted && saved) pickingNotice(context, 'Excel download started.');
     } catch (e) {
