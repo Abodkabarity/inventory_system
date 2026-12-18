@@ -172,7 +172,7 @@ class _StockManagementNavigationState extends State<StockManagementNavigation> {
                         const SizedBox(height: 5),
                         _entry(
                           InventoryPageType.onlineOverview,
-                          'Online Overview',
+                          'Online Master',
                           'Online assortment & purchase status',
                           Icons.shopping_bag_outlined,
                         ),
