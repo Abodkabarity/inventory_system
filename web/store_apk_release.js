@@ -281,6 +281,57 @@
     check(data.length === config.size && hex(await sha(data)) === config.digest,
       'The uploaded APK does not match the verified local file.');
   }
+  function bindDropZone(element, enabled, deliver) {
+    const style = element.style;
+    Object.assign(style, {
+      width: '100%', height: '100%', display: 'grid', placeItems: 'center',
+      boxSizing: 'border-box', border: '1px dashed #7ba1b7', borderRadius: '12px',
+      background: '#f8fbfd', color: '#39566f',
+      textAlign: 'center', font: '600 14px system-ui, sans-serif', padding: '8px',
+      transition: 'background-color 150ms, border-color 150ms',
+      opacity: enabled ? '1' : '.55',
+    });
+    element.textContent = 'Drop APK here';
+    element.setAttribute('aria-hidden', 'true');
+    let reading = false;
+    const highlight = active => {
+      style.backgroundColor = active ? '#dcedf8' : '#f8fbfd';
+      style.borderColor = active ? '#08688b' : '#7ba1b7';
+    };
+    element.addEventListener('dragover', event => {
+      const transfer = event.dataTransfer;
+      if (!transfer || !Array.from(transfer.types).includes('Files')) return;
+      event.preventDefault();
+      transfer.dropEffect = enabled && !reading ? 'copy' : 'none';
+      highlight(enabled && !reading);
+    });
+    element.addEventListener('dragleave', () => highlight(false));
+    element.addEventListener('drop', async event => {
+      event.preventDefault();
+      highlight(false);
+      if (!enabled || reading) return;
+      const files = event.dataTransfer?.files;
+      if (!files || files.length !== 1) {
+        deliver('', null, 'Drop one APK file at a time.');
+        return;
+      }
+      const file = files[0];
+      if (!file.name.toLowerCase().endsWith('.apk')) {
+        deliver('', null, 'Drop a signed .apk file.');
+        return;
+      }
+      if (!file.size || file.size > 200 * megabyte) {
+        deliver('', null, 'Choose an APK under 200 MB.');
+        return;
+      }
+      reading = true;
+      let bytes;
+      try { bytes = new Uint8Array(await file.arrayBuffer()); }
+      catch (_) { deliver('', null, 'Could not read the APK. Try again.'); }
+      finally { reading = false; }
+      if (bytes) deliver(file.name, bytes, null);
+    });
+  }
   const safe = fn => async (...args) => {
     try { return JSON.stringify({ok: true, value: await fn(...args)}); }
     catch (error) {
@@ -288,5 +339,5 @@
       return JSON.stringify({ok: false, message});
     }
   };
-  globalThis.storeApkRelease = {inspect: safe(inspect), upload: safe(upload), verifyStored: safe(verifyStored)};
+  globalThis.storeApkRelease = {inspect: safe(inspect), upload: safe(upload), verifyStored: safe(verifyStored), bindDropZone};
 })();

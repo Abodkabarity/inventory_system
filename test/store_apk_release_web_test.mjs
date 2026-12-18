@@ -94,3 +94,44 @@ test('checks exact signed download origin, path, size and digest', async () => {
     globalThis.fetch = original;
   }
 });
+
+test('drop zone accepts one APK and rejects wrong, multiple, empty and disabled drops', async () => {
+  function zone(enabled) {
+    const element = Object.assign(new EventTarget(), {style: {}, setAttribute() {}});
+    const delivered = [];
+    let pending;
+    const addListener = element.addEventListener.bind(element);
+    element.addEventListener = (name, listener) => addListener(name, evt => { pending = listener(evt); });
+    storeApkRelease.bindDropZone(element, enabled, (...args) => delivered.push(args));
+    return {
+      element, delivered,
+      dispatch: async (type, files) => {
+        const dataTransfer = {files, types: ['Files'], dropEffect: 'none'};
+        const evt = new Event(type, {cancelable: true});
+        Object.defineProperty(evt, 'dataTransfer', {value: dataTransfer});
+        element.dispatchEvent(evt);
+        await pending;
+        assert.equal(evt.defaultPrevented, true);
+        return dataTransfer;
+      },
+    };
+  }
+  const apk = new File([new Uint8Array([1, 2, 3])], 'Store-Picking.APK');
+  const txt = new File(['text'], 'readme.txt');
+  const active = zone(true);
+  assert.equal((await active.dispatch('dragover', [apk])).dropEffect, 'copy');
+  await active.dispatch('drop', [txt]);
+  await active.dispatch('drop', [apk, txt]);
+  await active.dispatch('drop', [new File([], 'empty.apk')]);
+  await active.dispatch('drop', [apk]);
+  assert.deepEqual(active.delivered, [
+    ['', null, 'Drop a signed .apk file.'],
+    ['', null, 'Drop one APK file at a time.'],
+    ['', null, 'Choose an APK under 200 MB.'],
+    ['Store-Picking.APK', new Uint8Array([1, 2, 3]), null],
+  ]);
+  const disabled = zone(false);
+  assert.equal((await disabled.dispatch('dragover', [apk])).dropEffect, 'none');
+  await disabled.dispatch('drop', [apk]);
+  assert.deepEqual(disabled.delivered, []);
+});

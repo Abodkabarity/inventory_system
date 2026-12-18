@@ -14,6 +14,7 @@ import '../../auth/bloc/auth_state.dart';
 import '../bloc/inventory_bloc.dart';
 import '../bloc/inventory_event.dart';
 import '../bloc/inventory_state.dart';
+import '../page/store_app_release_page.dart';
 import 'branch_tracker_badge_controller.dart';
 import 'stock_management_navigation.dart';
 
@@ -572,6 +573,8 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
                           title: 'Branch Setting',
                           nested: true,
                         ),
+                        if (widget.viewPage == null && !widget.categoryOnly)
+                          const StoreAppReleaseMenuItem(),
                       ],
                     ),
 

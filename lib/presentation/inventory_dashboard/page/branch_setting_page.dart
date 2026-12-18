@@ -13,7 +13,6 @@ import '../../../core/utils/branch_setting_display.dart';
 import '../bloc/inventory_bloc.dart';
 import '../bloc/inventory_event.dart';
 import '../bloc/inventory_state.dart';
-import 'store_app_release_page.dart';
 
 class BranchSettingPage extends StatefulWidget {
   const BranchSettingPage({
@@ -285,7 +284,6 @@ class _BranchSettingPageState extends State<BranchSettingPage> {
               child: Column(
                 children: [
                   header,
-                  const StoreAppReleaseLink(),
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),

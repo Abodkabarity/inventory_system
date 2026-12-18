@@ -19,22 +19,25 @@ const _ink = Color(0xff172d47);
 const _muted = Color(0xff53677e);
 const _accent = Color(0xff08688b);
 
-class StoreAppReleaseLink extends StatelessWidget {
-  const StoreAppReleaseLink({super.key});
+class StoreAppReleaseMenuItem extends StatelessWidget {
+  const StoreAppReleaseMenuItem({super.key, this.client});
+
+  @visibleForTesting
+  final SupabaseClient? client;
 
   SupabaseClient? _webClient() {
     if (!kIsWeb) return null;
     try {
       return Supabase.instance.client;
-    } catch (_) {
-      // Isolated widgets can render before the app initializes Supabase.
+    } on AssertionError {
+      // Isolated widget tests can render before Supabase initializes.
       return null;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final supabase = _webClient();
+    final supabase = client ?? _webClient();
     if (supabase == null) return const SizedBox.shrink();
     return StreamBuilder<AuthState>(
       stream: supabase.auth.onAuthStateChange,
@@ -42,18 +45,42 @@ class StoreAppReleaseLink extends StatelessWidget {
         if (supabase.auth.currentUser?.id != storeReleaseAdministrator) {
           return const SizedBox.shrink();
         }
-        return Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push<void>(
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Material(
+            color: Colors.transparent,
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 13),
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: const Color(0xfff1f4f8),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.system_update_alt_rounded,
+                  size: 19,
+                  color: Color(0xff586273),
+                ),
+              ),
+              title: const Text(
+                'App updates',
+                style: TextStyle(
+                  fontSize: 14.3,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xff303846),
+                ),
+              ),
+              onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
+                  settings: const RouteSettings(name: 'store-app-updates'),
                   builder: (_) => _StoreAppReleasePage(client: supabase),
                 ),
               ),
-              icon: const Icon(Icons.system_update_alt_rounded, size: 18),
-              label: const Text('App updates'),
             ),
           ),
         );
@@ -176,7 +203,32 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
       .eq('version_code', code)
       .maybeSingle();
 
-  Future<void> _choose() async {
+  Future<void> _choose() => _selectApk(() async {
+    final selection = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['apk'],
+      withData: true,
+    );
+    if (selection == null) return null;
+    final file = selection.files.single;
+    return (name: file.name, bytes: file.bytes);
+  });
+
+  void _onApkDrop(String name, Uint8List? bytes, String? error) {
+    if (!mounted || _busy || !_allowed || !_sameAccount) return;
+    if (error != null) {
+      setState(() {
+        _success = null;
+        _error = error;
+      });
+      return;
+    }
+    unawaited(_selectApk(() async => (name: name, bytes: bytes)));
+  }
+
+  Future<void> _selectApk(
+    Future<({String name, Uint8List? bytes})?> Function() loadFile,
+  ) async {
     if (_busy || !_allowed) return;
     setState(() {
       _step = 'Checking APK';
@@ -184,14 +236,9 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
       _success = null;
     });
     try {
-      final selection = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['apk'],
-        withData: true,
-      );
-      if (selection == null) return;
+      final file = await loadFile();
+      if (file == null) return;
       _ensureAccount();
-      final file = selection.files.single;
       final data = file.bytes;
       if (data == null || !file.name.toLowerCase().endsWith('.apk')) {
         throw const _ReleaseError('Choose a signed .apk file.');
@@ -468,7 +515,7 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
             'Version ${info['version_name'] as String}',
             'Build ${info['version_code']}',
             '${((info['apk_file_size'] as int) / 1048576).toStringAsFixed(1)} MB',
-          ].join(' · ');
+          ].join(' Â· ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -523,6 +570,10 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
                 if (details != null) ...[
                   const SizedBox(height: 6),
                   Text(details, style: const TextStyle(color: _muted)),
+                ],
+                if (kIsWeb) ...[
+                  const SizedBox(height: 12),
+                  browser.releaseApkDropZone(!_busy, _onApkDrop),
                 ],
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
@@ -601,7 +652,7 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
       required ? 'Required' : 'Optional',
       if (published != null)
         DateFormat('dd MMM yyyy').format(published.toLocal()),
-    ].join(' · ');
+    ].join(' Â· ');
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(

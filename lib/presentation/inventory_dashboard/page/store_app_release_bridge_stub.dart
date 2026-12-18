@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
+
 Future<String> inspectReleaseApk(Uint8List bytes) async =>
     throw UnsupportedError('Use the browser to manage app releases.');
 
@@ -11,3 +13,8 @@ Future<String> uploadReleaseApk(
 
 Future<String> verifyStoredReleaseApk(String config, String url) async =>
     throw UnsupportedError('Use the browser to manage app releases.');
+
+Widget releaseApkDropZone(
+  bool enabled,
+  void Function(String, Uint8List?, String?) onDrop,
+) => const SizedBox.shrink();
