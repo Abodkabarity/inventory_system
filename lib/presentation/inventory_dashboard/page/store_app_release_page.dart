@@ -19,8 +19,9 @@ const _ink = Color(0xff172d47);
 const _muted = Color(0xff53677e);
 const _accent = Color(0xff08688b);
 
-class StoreAppReleaseMenuItem extends StatelessWidget {
-  const StoreAppReleaseMenuItem({super.key, this.client});
+class StoreAppReleaseAccess extends StatelessWidget {
+  const StoreAppReleaseAccess({super.key, required this.builder, this.client});
+  final WidgetBuilder builder;
 
   @visibleForTesting
   final SupabaseClient? client;
@@ -45,45 +46,7 @@ class StoreAppReleaseMenuItem extends StatelessWidget {
         if (supabase.auth.currentUser?.id != storeReleaseAdministrator) {
           return const SizedBox.shrink();
         }
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Material(
-            color: Colors.transparent,
-            child: ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 13),
-              leading: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: const Color(0xfff1f4f8),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.system_update_alt_rounded,
-                  size: 19,
-                  color: Color(0xff586273),
-                ),
-              ),
-              title: const Text(
-                'App updates',
-                style: TextStyle(
-                  fontSize: 14.3,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xff303846),
-                ),
-              ),
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  settings: const RouteSettings(name: 'store-app-updates'),
-                  builder: (_) => _StoreAppReleasePage(client: supabase),
-                ),
-              ),
-            ),
-          ),
-        );
+        return builder(context);
       },
     );
   }
@@ -94,15 +57,15 @@ class _ReleaseError implements Exception {
   final String message;
 }
 
-class _StoreAppReleasePage extends StatefulWidget {
-  const _StoreAppReleasePage({required this.client});
+class StoreAppReleasePage extends StatefulWidget {
+  const StoreAppReleasePage({super.key, required this.client});
   final SupabaseClient client;
 
   @override
-  State<_StoreAppReleasePage> createState() => _StoreAppReleasePageState();
+  State<StoreAppReleasePage> createState() => _StoreAppReleasePageState();
 }
 
-class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
+class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
   late final StreamSubscription<AuthState> _authChanges;
   final _notes = TextEditingController();
   List<Map<String, dynamic>>? _history;
@@ -680,7 +643,7 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
     );
   }
 
-  Widget _releaseHistory() {
+  Widget _releases({required bool latest}) {
     final history = _history ?? const <Map<String, dynamic>>[];
     final live = history
         .where((entry) => entry['release_status'] == 'published')
@@ -688,102 +651,121 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Latest published release',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            color: _ink,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xffeaf6f0),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: live == null
-              ? const ListTile(title: Text('No release published'))
-              : _releaseRow(live, true),
-        ),
-        const SizedBox(height: 24),
-        const Text(
-          'Release history',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: _ink,
-          ),
-        ),
-        if (history.length <= (live == null ? 0 : 1))
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: Text(
-              'No previous releases.',
-              style: TextStyle(color: _muted),
+        if (latest) ...[
+          const Text(
+            'Latest published release',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: _ink,
             ),
           ),
-        for (final row in history)
-          if (!identical(row, live)) ...[
-            _releaseRow(row, false),
-            const Divider(height: 1),
-          ],
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xffeaf6f0),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: live == null
+                ? const ListTile(title: Text('No release published'))
+                : _releaseRow(live, true),
+          ),
+        ] else ...[
+          const Text(
+            'Release history',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: _ink,
+            ),
+          ),
+          if (history.length <= (live == null ? 0 : 1))
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text(
+                'No previous releases.',
+                style: TextStyle(color: _muted),
+              ),
+            ),
+          for (final row in history)
+            if (!identical(row, live)) ...[
+              _releaseRow(row, false),
+              const Divider(height: 1),
+            ],
+        ],
       ],
     );
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: Scaffold(
-      backgroundColor: const Color(0xfff4f7fb),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: _ink,
-        title: const Text('App updates'),
-        actions: [
-          IconButton(
-            onPressed: _loading || _busy ? null : _load,
-            tooltip: 'Refresh releases',
-            icon: const Icon(Icons.refresh),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: _loading && _history == null
-          ? const Center(child: CircularProgressIndicator())
-          : !_allowed || !_sameAccount
-          ? Center(
-              child: Text(
-                _error ??
-                    'This page is restricted to the release administrator.',
-              ),
-            )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1120),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Store Picking',
-                        style: TextStyle(
-                          fontSize: 31,
-                          fontWeight: FontWeight.w900,
-                          color: _ink,
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xfff4f7fb),
+    child: LayoutBuilder(
+      builder: (context, size) {
+        final compact = size.maxWidth < 620;
+        final gutter = compact ? 16.0 : 32.0;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1160),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 20),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Store Picking / Android',
+                                style: TextStyle(
+                                  color: _accent,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  'App updates',
+                                  style: TextStyle(
+                                    fontSize: compact ? 26 : 32,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w800,
+                                    color: _ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Android releases',
-                        style: TextStyle(color: _muted, fontSize: 15),
-                      ),
-                      const SizedBox(height: 22),
-                      if (_error != null || _success != null) ...[
-                        Semantics(
+                        IconButton.outlined(
+                          onPressed: _loading || _busy ? null : _load,
+                          tooltip: 'Refresh releases',
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  if (_loading && _history == null)
+                    const Center(child: CircularProgressIndicator())
+                  else if (!_allowed || !_sameAccount)
+                    Text(
+                      _error ??
+                          'This page is restricted to the release administrator.',
+                    )
+                  else ...[
+                    if (_error != null || _success != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Semantics(
                           liveRegion: true,
                           child: Text(
                             _error ?? _success!,
@@ -795,48 +777,59 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 15),
-                      ],
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(22),
-                          child: LayoutBuilder(
-                            builder: (_, size) => size.maxWidth >= 750
-                                ? Row(
+                      ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: const Color(0xffdce5ed)),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(compact ? 16 : 26),
+                        child: LayoutBuilder(
+                          builder: (_, inner) {
+                            if (inner.maxWidth < 760) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _releases(latest: true),
+                                  const Divider(height: 36),
+                                  _form(),
+                                  const Divider(height: 36),
+                                  _releases(latest: false),
+                                ],
+                              );
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 6, child: _form()),
+                                const SizedBox(width: 32),
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
                                     crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      Expanded(flex: 6, child: _form()),
-                                      const SizedBox(width: 36),
-                                      Expanded(
-                                        flex: 5,
-                                        child: _releaseHistory(),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _form(),
+                                      _releases(latest: true),
                                       const SizedBox(height: 24),
-                                      const Divider(),
-                                      const SizedBox(height: 16),
-                                      _releaseHistory(),
+                                      _releases(latest: false),
                                     ],
                                   ),
-                          ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                  ],
+                ],
               ),
             ),
+          ),
+        );
+      },
     ),
   );
 }

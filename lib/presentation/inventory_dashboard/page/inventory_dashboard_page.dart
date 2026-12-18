@@ -26,6 +26,7 @@ import 'sales_report_page.dart';
 import 'assortment_page.dart';
 import 'branch_submission_tracker_page.dart';
 import 'branch_setting_page.dart';
+import 'store_app_release_page.dart';
 import 'branches_tracker_page.dart';
 import 'formulary_page.dart';
 import 'inventory_daily_order_page.dart';
@@ -340,6 +341,8 @@ Widget _buildPage(
       return const FillRateKpiPage();
     case InventoryPageType.salesReport:
       return const SalesReportPage();
+    case InventoryPageType.appUpdates:
+      return StoreAppReleasePage(client: Supabase.instance.client);
     case InventoryPageType.branchSetting:
       return const BranchSettingPage();
     case InventoryPageType.uppIndex:

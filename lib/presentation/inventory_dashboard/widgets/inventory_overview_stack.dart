@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/inventory_page.dart';
 import '../../widgets/retained_page_stack.dart';
 
-/// Keeps Overview and Branch Setting after their first visit. Other pages close
+/// Keeps Overview, Branch Setting and the APK upload after their first visit. Other pages close
 /// normally when leaving them, including pages with their own access gates.
 class InventoryOverviewStack extends StatefulWidget {
   const InventoryOverviewStack({
@@ -20,16 +20,16 @@ class InventoryOverviewStack extends StatefulWidget {
 }
 
 class _InventoryOverviewStackState extends State<InventoryOverviewStack> {
-  Widget? _branchSettingsPage;
+  final _configuration = <InventoryPageType, Widget>{};
 
   Widget _buildPage(BuildContext context, InventoryPageType page) {
-    if (page == InventoryPageType.branchSetting) {
+    if (page == InventoryPageType.branchSetting ||
+        page == InventoryPageType.appUpdates) {
       // The dashboard's existing builder uses its currently selected page.
-      // Retain the actual Branch Setting widget while another page is selected.
       if (widget.selectedPage == page) {
-        _branchSettingsPage = widget.pageBuilder(context, page);
+        _configuration[page] = widget.pageBuilder(context, page);
       }
-      return _branchSettingsPage ?? const SizedBox.shrink();
+      return _configuration[page] ?? const SizedBox.shrink();
     }
     return widget.pageBuilder(context, page);
   }
@@ -39,8 +39,10 @@ class _InventoryOverviewStackState extends State<InventoryOverviewStack> {
     pages: [
       InventoryPageType.stockManagement,
       InventoryPageType.branchSetting,
+      InventoryPageType.appUpdates,
       if (widget.selectedPage != InventoryPageType.stockManagement &&
-          widget.selectedPage != InventoryPageType.branchSetting)
+          widget.selectedPage != InventoryPageType.branchSetting &&
+          widget.selectedPage != InventoryPageType.appUpdates)
         widget.selectedPage,
     ],
     selectedPage: widget.selectedPage,
