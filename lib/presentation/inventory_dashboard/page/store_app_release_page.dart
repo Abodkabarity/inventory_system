@@ -298,8 +298,8 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
     final confirmed = await _confirm(
       required ? 'Require this update?' : 'Make this update optional?',
       required
-          ? 'The approved account will need to install this update on compatible older versions.'
-          : 'The approved account will be able to choose Later on a supported version.',
+          ? 'Signed-in staff on compatible older versions must install this update.'
+          : 'Signed-in staff on supported versions can choose Later.',
       required ? 'Make required' : 'Make optional',
     );
     if (!mounted || !confirmed || _busy) return;
@@ -358,8 +358,8 @@ class _StoreAppReleasePageState extends State<_StoreAppReleasePage> {
     final confirmed = await _confirm(
       'Publish $name?',
       required
-          ? 'The approved account must update on compatible older versions.'
-          : 'The approved account can install now or choose Later.',
+          ? 'Signed-in staff on compatible older versions must install this update.'
+          : 'Signed-in staff on supported versions can install now or choose Later.',
       'Upload and publish',
     );
     if (!mounted || !confirmed || _busy || _apk != apk) return;
