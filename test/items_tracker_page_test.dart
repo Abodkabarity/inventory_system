@@ -46,6 +46,115 @@ void main() {
     expect(find.text('Start the Items Tracker'), findsOneWidget);
   });
 
+  ItemsTrackerRecord deleteRecord(String id, {String team = 'category'}) =>
+      ItemsTrackerRecord.fromMap({
+        'id': id,
+        'item_code': id,
+        'item_name': 'Product $id',
+        'company': 'Acme',
+        'category': 'COSMETICS',
+        'follow_up_role': team,
+        'row_version': 3,
+      });
+
+  testWidgets('product deletion requires confirmation and supports cancel', (
+    tester,
+  ) async {
+    final repository = _FakeItemsTrackerRepository(
+      records: [deleteRecord('one')],
+    );
+    await pumpPage(tester, role: 'inventory', repository: repository);
+    Future<void> openDelete() async {
+      await tester.tap(find.byKey(const ValueKey('itemCard:one')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('productDelete:one')));
+      await tester.pumpAndSettle();
+    }
+
+    await openDelete();
+    expect(repository.deletions, isEmpty);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(repository.deletions, isEmpty);
+    await openDelete();
+    await tester.tap(find.byKey(const ValueKey('confirmTrackerDelete')));
+    await tester.pumpAndSettle();
+    expect(repository.deletions.single.map((r) => r.id), ['one']);
+    expect(repository.deletions.single.single.rowVersion, 3);
+    expect(find.byKey(const ValueKey('itemCard:one')), findsNothing);
+  });
+
+  testWidgets('company deletion confirms all departments and reloads results', (
+    tester,
+  ) async {
+    final repository = _FakeItemsTrackerRepository(
+      records: [
+        deleteRecord('one'),
+        deleteRecord('two'),
+        deleteRecord('three', team: 'purchase'),
+      ],
+    );
+    await pumpPage(tester, role: 'inventory', repository: repository);
+    await tester.tap(find.byKey(const ValueKey('companyDelete:acme:category')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(
+        'all 3 tracked products across all follow-up departments',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('confirmTrackerDelete')));
+    await tester.pumpAndSettle();
+    expect(repository.deletions.single, hasLength(3));
+    expect(repository.deletedCompanies, ['Acme']);
+    expect(find.text('Start the Items Tracker'), findsOneWidget);
+  });
+
+  testWidgets('failed deletion keeps the product and allows retry', (
+    tester,
+  ) async {
+    final repository = _FakeItemsTrackerRepository(
+      records: [deleteRecord('one')],
+    )..failDelete = true;
+    await pumpPage(tester, role: 'inventory', repository: repository);
+    Future<void> confirm() async {
+      await tester.tap(find.byKey(const ValueKey('itemCard:one')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('productDelete:one')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirmTrackerDelete')));
+      await tester.pumpAndSettle();
+    }
+
+    await confirm();
+    expect(find.byKey(const ValueKey('itemCard:one')), findsOneWidget);
+    expect(repository.deletions, isEmpty);
+    repository.failDelete = false;
+    await confirm();
+    expect(repository.deletions, hasLength(1));
+  });
+
+  for (final role in ['purchase', 'category', 'view', 'store']) {
+    testWidgets('$role has no product or company delete controls', (
+      tester,
+    ) async {
+      final repository = _FakeItemsTrackerRepository(
+        records: [deleteRecord('one'), deleteRecord('two')],
+      );
+      await pumpPage(tester, role: role, repository: repository);
+      expect(
+        find.byKey(const ValueKey('companyDelete:acme:category')),
+        findsNothing,
+      );
+      await tester.tap(find.text('Acme'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('itemCard:one')));
+      await tester.pumpAndSettle();
+      expect(find.text('DELETE'), findsNothing);
+      expect(repository.deletions, isEmpty);
+    });
+  }
+
   testWidgets(
     'new email queue excludes existing records and prepares only new products',
     (tester) async {
@@ -1181,6 +1290,9 @@ void main() {
 }
 
 class _FakeItemsTrackerRepository implements ItemsTrackerRepository {
+  bool failDelete = false;
+  final List<List<ItemsTrackerRecord>> deletions = [];
+  final List<String?> deletedCompanies = [];
   final List<ItemsTrackerRecord> records;
   final List<ItemsTrackerNotification> notifications;
   final List<ItemsTrackerProduct> products;
@@ -1202,7 +1314,23 @@ class _FakeItemsTrackerRepository implements ItemsTrackerRepository {
   });
 
   @override
-  Future<List<ItemsTrackerRecord>> fetchRecords() async => records;
+  Future<List<ItemsTrackerRecord>> fetchRecords() async => records
+      .where(
+        (record) => !deletions
+            .expand((rows) => rows)
+            .any((deleted) => deleted.id == record.id),
+      )
+      .toList();
+
+  @override
+  Future<void> deleteRecords(
+    List<ItemsTrackerRecord> records, {
+    String? company,
+  }) async {
+    if (failDelete) throw StateError('ITEM_TRACKER_STALE_VERSION');
+    deletions.add(records);
+    deletedCompanies.add(company);
+  }
 
   @override
   Future<List<String>> fetchItemStatuses() async => const [

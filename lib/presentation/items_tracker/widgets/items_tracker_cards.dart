@@ -24,6 +24,8 @@ class ItemsTrackerCards extends StatelessWidget {
   final ItemsTrackerStatusChanged onStatusUpdatedToChanged;
   final ItemsTrackerCaseStatusChanged onTrackerStatusChanged;
   final ValueChanged<ItemsTrackerRecord> onEditInventory;
+  final ValueChanged<ItemsTrackerRecord> onDelete;
+  final ValueChanged<String> onDeleteCompany;
   final ValueChanged<ItemsTrackerRecord> onAction;
   final ValueChanged<ItemsTrackerRecord> onHistory;
   final ValueChanged<ItemsTrackerRecord> onAttachment;
@@ -44,6 +46,8 @@ class ItemsTrackerCards extends StatelessWidget {
     required this.onStatusUpdatedToChanged,
     required this.onTrackerStatusChanged,
     required this.onEditInventory,
+    required this.onDelete,
+    required this.onDeleteCompany,
     required this.onAction,
     required this.onHistory,
     required this.onAttachment,
@@ -382,6 +386,14 @@ class ItemsTrackerCards extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (ItemsTrackerRoles.canEditInventoryFields(role))
+              TextButton.icon(
+                key: ValueKey('companyDelete:$groupIdentity'),
+                onPressed: () => onDeleteCompany(company),
+                icon: const Icon(Icons.delete_outline, size: 17),
+                label: const Text('DELETE'),
+                style: TextButton.styleFrom(foregroundColor: Colors.black),
+              ),
             if (ItemsTrackerRoles.canEditInventoryFields(role))
               fullGroup.every((item) => item.emailSent)
                   ? const Padding(
@@ -1119,6 +1131,19 @@ class ItemsTrackerCards extends StatelessWidget {
                               },
                               icon: const Icon(Icons.edit_outlined, size: 17),
                               label: const Text('Edit'),
+                            ),
+                          if (record.canEditInventoryFields(role))
+                            OutlinedButton.icon(
+                              key: ValueKey('productDelete:${record.id}'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.black,
+                              ),
+                              onPressed: () {
+                                Navigator.pop(panelContext);
+                                onDelete(record);
+                              },
+                              icon: const Icon(Icons.delete_outline, size: 17),
+                              label: const Text('DELETE'),
                             ),
                           OutlinedButton.icon(
                             onPressed: () {

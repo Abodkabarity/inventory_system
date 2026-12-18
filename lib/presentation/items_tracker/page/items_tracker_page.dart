@@ -70,6 +70,7 @@ class _ItemsTrackerPageState extends State<ItemsTrackerPage> {
   bool _refreshing = false;
   bool _exporting = false;
   bool _importing = false;
+  bool _deleting = false;
   bool _notificationsLoading = false;
   String? _error;
 
@@ -361,6 +362,81 @@ class _ItemsTrackerPageState extends State<ItemsTrackerPage> {
             : 'Item updated.',
       );
       await _load(silent: true);
+    }
+  }
+
+  Future<void> _deleteProduct(ItemsTrackerRecord record) =>
+      _confirmDelete([record]);
+
+  Future<void> _deleteCompany(String company) => _confirmDelete(
+    _records
+        .where(
+          (record) =>
+              record.company.trim().toLowerCase() ==
+              company.trim().toLowerCase(),
+        )
+        .toList(),
+    company: company,
+  );
+
+  Future<void> _confirmDelete(
+    List<ItemsTrackerRecord> records, {
+    String? company,
+  }) async {
+    if (!_canEditInventory || _deleting || records.isEmpty) return;
+    _deleting = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: Colors.white,
+          title: Text(company == null ? 'Delete product?' : 'Delete company?'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Text(
+                company == null
+                    ? 'Delete ${records.single.itemName} (${records.single.itemCode}) from Item Tracker?'
+                    : 'Delete $company and all ${records.length} tracked products across all follow-up departments?\n\n${records.map((record) => '${record.itemName} (${record.itemCode})').join('\n')}',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.black),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              key: const ValueKey('confirmTrackerDelete'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffb42318),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('DELETE'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _repository.deleteRecords(records, company: company);
+      if (!mounted) return;
+      _showMessage(
+        company == null
+            ? 'Product deleted from Item Tracker.'
+            : '$company deleted from Item Tracker (${records.length} products).',
+      );
+      await _load(silent: true);
+    } catch (error) {
+      if (mounted) {
+        _showMessage(_friendlyError(error), isError: true);
+        await _load(silent: true);
+      }
+    } finally {
+      _deleting = false;
     }
   }
 
@@ -848,6 +924,8 @@ class _ItemsTrackerPageState extends State<ItemsTrackerPage> {
       }),
       onStatusUpdatedToChanged: _updateStatusUpdatedTo,
       onEditInventory: _openEditor,
+      onDelete: _deleteProduct,
+      onDeleteCompany: _deleteCompany,
       onAction: _openAction,
       onHistory: _openHistory,
       onAttachment: _openLatestAttachment,

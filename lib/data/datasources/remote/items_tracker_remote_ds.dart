@@ -15,6 +15,24 @@ class ItemsTrackerRemoteDs implements ItemsTrackerRepository {
   ItemsTrackerRemoteDs(this.client);
 
   @override
+  Future<void> deleteRecords(
+    List<ItemsTrackerRecord> records, {
+    String? company,
+  }) async {
+    await client.rpc(
+      'item_tracker_delete_records',
+      params: {
+        'p_records': records
+            .map(
+              (record) => {'id': record.id, 'row_version': record.rowVersion},
+            )
+            .toList(),
+        'p_company': company,
+      },
+    );
+  }
+
+  @override
   Future<List<ItemsTrackerRecord>> fetchRecords() async {
     final records = <ItemsTrackerRecord>[];
     var from = 0;

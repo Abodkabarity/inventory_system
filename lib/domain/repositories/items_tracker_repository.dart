@@ -47,6 +47,12 @@ abstract class ItemsTrackerRepository {
 
   Future<void> updateInventoryFields(UpdateItemsTrackerRecord input);
 
+  /// Inventory only. Deletes exactly the confirmed tracker records atomically.
+  Future<void> deleteRecords(
+    List<ItemsTrackerRecord> records, {
+    String? company,
+  });
+
   /// Updates only status_updated_to. The database RPC enforces Inventory-only
   /// access and validates the selected value against item_report_apg.item_status.
   Future<void> updateStatusUpdatedTo(UpdateItemsTrackerStatus input);
