@@ -11,6 +11,7 @@ import '../../../domain/entities/stock_management.dart'
     show stockNumber, stockMap;
 import '../../widgets/dashboard_theme.dart';
 import 'online_overview_page.dart';
+import 'online_master_trial_page.dart';
 
 /// The reviewed study rollout retains the exact original account gate.
 class OnlineOverviewTrialSwitch extends StatefulWidget {
@@ -21,7 +22,9 @@ class OnlineOverviewTrialSwitch extends StatefulWidget {
 }
 
 class _OnlineOverviewTrialSwitchState extends State<OnlineOverviewTrialSwitch> {
-  bool _all = true;
+  int _tab = 2;
+  bool _masterOpened = true;
+  bool _allOpened = false;
   bool _onlineOpened = false;
   @override
   Widget build(BuildContext context) {
@@ -46,28 +49,35 @@ class _OnlineOverviewTrialSwitchState extends State<OnlineOverviewTrialSwitch> {
                   'Ranking trial',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                SegmentedButton<bool>(
+                SegmentedButton<int>(
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: Colors.black,
+                    selectedForegroundColor: Colors.black,
+                  ),
                   segments: const [
                     ButtonSegment(
-                      value: true,
+                      value: 0,
                       label: Text('All branches'),
                       icon: Icon(Icons.hub_outlined),
                     ),
                     ButtonSegment(
-                      value: false,
+                      value: 1,
                       label: Text('Online only'),
                       icon: Icon(Icons.storefront_outlined),
                     ),
+                    ButtonSegment(
+                      value: 2,
+                      label: Text('Online Master'),
+                      icon: Icon(Icons.table_chart_outlined),
+                    ),
                   ],
-                  selected: {_all},
+                  selected: {_tab},
                   onSelectionChanged: (value) => setState(() {
-                    _all = value.single;
-                    if (!_all) _onlineOpened = true;
+                    _tab = value.single;
+                    if (_tab == 0) _allOpened = true;
+                    if (_tab == 1) _onlineOpened = true;
+                    if (_tab == 2) _masterOpened = true;
                   }),
-                ),
-                const Text(
-                  'Online only returns to the saved page.',
-                  style: TextStyle(fontSize: 13),
                 ),
               ],
             ),
@@ -75,13 +85,17 @@ class _OnlineOverviewTrialSwitchState extends State<OnlineOverviewTrialSwitch> {
         ),
         Expanded(
           child: IndexedStack(
-            index: _all ? 0 : 1,
+            index: _tab,
             children: [
-              const AllBranchesTrialPage(),
+              if (_allOpened)
+                const AllBranchesTrialPage()
+              else
+                const SizedBox.shrink(),
               if (_onlineOpened)
                 const OnlineOverviewPage()
               else
                 const SizedBox.shrink(),
+              if (_masterOpened) const OnlineMasterTrialPage(),
             ],
           ),
         ),
