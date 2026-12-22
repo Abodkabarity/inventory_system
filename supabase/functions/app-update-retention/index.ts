@@ -37,7 +37,7 @@ export async function handle(
     for (const candidate of candidates) {
       // Only database-selected, permanently retired APKs in this bucket.
       if (
-        !/^com\.alainpharmacy\.mobile_order_picking\/\d+\/[a-f0-9]{64}\.apk$/
+        !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\/\d+\/[a-f0-9]{64}\.apk$/
           .test(candidate.apk_storage_path)
       ) {
         throw new Error("Unexpected APK path");

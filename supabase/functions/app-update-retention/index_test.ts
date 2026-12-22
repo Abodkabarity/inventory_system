@@ -152,3 +152,58 @@ Deno.test("empty queue requires no Storage request", async () => {
   );
   expect(response.status === 200 && calls === 1, "Empty queue touched storage");
 });
+
+Deno.test("different applications retain independent exact deletion paths", async () => {
+  const paths = [
+    "org.example.second_app/2/" + "b".repeat(64) + ".apk",
+    "com.vendor.third/100/" + "c".repeat(64) + ".apk",
+  ];
+  const removed: string[] = [];
+  let first = true;
+  const response = await handle(
+    request(),
+    (async (url, options) => {
+      if (first) {
+        first = false;
+        return Response.json(
+          paths.map((path, index) => ({
+            release_id: String(index),
+            apk_storage_path: path,
+          })),
+        );
+      }
+      if (String(url).endsWith("/object/app-updates")) {
+        removed.push(...JSON.parse(options!.body as string).prefixes);
+      }
+      return Response.json([]);
+    }) as typeof fetch,
+    origin,
+    "key",
+  );
+  expect(
+    response.status === 200 &&
+      JSON.stringify(paths) === JSON.stringify(removed),
+    "Application folders were mixed",
+  );
+});
+Deno.test("path traversal and folder wildcards are rejected", async () => {
+  for (
+    const path of [
+      "../com.example.app/1/" + "a".repeat(64) + ".apk",
+      "com.example.app/",
+      "com.example.app/1/../file.apk",
+    ]
+  ) {
+    let calls = 0;
+    const response = await handle(
+      request(),
+      (async () => {
+        calls++;
+        return Response.json([{ release_id: "bad", apk_storage_path: path }]);
+      }) as typeof fetch,
+      origin,
+      "key",
+    );
+    expect(response.status === 503 && calls === 1, "Unsafe folder was removed");
+  }
+});
