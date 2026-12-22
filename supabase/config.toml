@@ -1,0 +1,3 @@
+# This worker authenticates its private per-worker token through a service-only RPC.
+[functions.app-update-retention]
+verify_jwt = false
