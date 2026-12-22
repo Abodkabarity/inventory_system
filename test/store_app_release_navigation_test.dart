@@ -217,6 +217,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Version 1.0.16'), findsOneWidget);
+      expect(find.text('Refresh'), findsNothing);
+      final fieldBounds = tester.getRect(
+        find.byType(DropdownButtonFormField<String>),
+      );
+      final addBounds = tester.getRect(
+        find.widgetWithText(FilledButton, 'Add application'),
+      );
+      expect(addBounds.height, fieldBounds.height);
+      expect(addBounds.top, fieldBounds.top);
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Second application').last);

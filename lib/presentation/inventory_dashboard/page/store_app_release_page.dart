@@ -867,40 +867,24 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(left: 16),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Configuration  /  App updates',
-                                style: TextStyle(color: _muted, fontSize: 13),
-                              ),
-                              const SizedBox(height: 8),
-                              Semantics(
-                                header: true,
-                                child: Text(
-                                  'App updates',
-                                  style: TextStyle(
-                                    fontSize: compact ? 26 : 32,
-                                    fontWeight: FontWeight.w800,
-                                    color: _ink,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                        const Text(
+                          'Configuration  /  App updates',
+                          style: TextStyle(color: _muted, fontSize: 13),
                         ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: _ink,
-                            side: const BorderSide(color: _accent),
+                        const SizedBox(height: 8),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            'App updates',
+                            style: TextStyle(
+                              fontSize: compact ? 26 : 32,
+                              fontWeight: FontWeight.w800,
+                              color: _ink,
+                            ),
                           ),
-                          onPressed: _loading || _busy ? null : _load,
-                          icon: const Icon(Icons.refresh_rounded, size: 20),
-                          label: const Text('Refresh'),
                         ),
                       ],
                     ),
@@ -924,14 +908,27 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                           initialValue: _application == null ? null : _package,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Application',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 16,
+                            ),
                             prefixIcon: Icon(
                               Icons.apps_rounded,
                               color: _accent,
                             ),
                             filled: true,
                             fillColor: Colors.white,
-                            border: OutlineInputBorder(),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(12),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(12),
+                              ),
+                              borderSide: BorderSide(color: Color(0xffccdce9)),
+                            ),
                           ),
                           items: _applications
                               .map(
@@ -948,27 +945,63 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                               ? null
                               : _selectApplication,
                         );
-                        final add = OutlinedButton.icon(
-                          onPressed: _busy || _loading ? null : _addApplication,
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Add application'),
+                        final add = SizedBox(
+                          height: 56,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _ink,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              textStyle: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            onPressed: _busy || _loading
+                                ? null
+                                : _addApplication,
+                            icon: const Icon(Icons.add_rounded, size: 20),
+                            label: const Text('Add application'),
+                          ),
                         );
-                        return constraints.maxWidth < 500
+                        final field = SizedBox(height: 56, child: picker);
+                        final controls = constraints.maxWidth < 500
                             ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  picker,
+                                  field,
                                   const SizedBox(height: 12),
                                   add,
                                 ],
                               )
                             : Row(
                                 children: [
-                                  Expanded(child: picker),
-                                  const SizedBox(width: 16),
+                                  Expanded(child: field),
+                                  const SizedBox(width: 12),
                                   add,
                                 ],
                               );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Application',
+                              style: TextStyle(
+                                color: _ink,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            controls,
+                          ],
+                        );
                       },
                     ),
                     const SizedBox(height: 18),
