@@ -12,12 +12,14 @@ import 'store_app_release_bridge_stub.dart'
     if (dart.library.js_interop) 'store_app_release_bridge_web.dart'
     as browser;
 
+part 'store_app_release_visuals.dart';
+
 const storeReleaseAdministrator = '94c7aa76-bc23-40e4-8c9a-f2cb9636c821';
-const _package = 'com.alainpharmacy.mobile_order_picking';
+const _defaultPackage = 'com.alainpharmacy.mobile_order_picking';
 const _bucket = 'app-updates';
-const _ink = Color(0xff172d47);
+const _ink = Color(0xff091f43);
 const _muted = Color(0xff53677e);
-const _accent = Color(0xff08688b);
+const _accent = Color(0xff009fd0);
 
 class StoreAppReleaseAccess extends StatelessWidget {
   const StoreAppReleaseAccess({super.key, required this.builder, this.client});
@@ -68,6 +70,14 @@ class StoreAppReleasePage extends StatefulWidget {
 class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
   late final StreamSubscription<AuthState> _authChanges;
   final _notes = TextEditingController();
+  String _package = _defaultPackage;
+  List<Map<String, dynamic>> _applications = [];
+  int _loadVersion = 0;
+  Map<String, dynamic>? get _application => _applications
+      .where((app) => app['application_id'] == _package)
+      .firstOrNull;
+  String get _applicationName =>
+      _application?['display_name'] as String? ?? 'Store Picking';
   List<Map<String, dynamic>>? _history;
   Map<String, dynamic>? _apk;
   Uint8List? _bytes;
@@ -77,7 +87,7 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
   String? _step;
   bool _loading = true;
   bool _allowed = false;
-  bool _required = false;
+  bool _required = true;
   bool _notesLocked = false;
   double? _progress;
 
@@ -98,6 +108,8 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
           _fileName = null;
           _notes.clear();
           _history = null;
+          _applications = [];
+          _loadVersion++;
         });
       }
     });
@@ -113,6 +125,7 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    final request = ++_loadVersion;
     setState(() {
       _loading = true;
       _error = null;
@@ -121,9 +134,18 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       final allowed =
           _sameAccount &&
           await _client.rpc<bool>('can_manage_store_app_updates');
-      if (!mounted) return;
+      if (!mounted || request != _loadVersion) return;
       _allowed = allowed && _sameAccount;
       if (_allowed) {
+        final applications = await _client
+            .from('app_update_applications')
+            .select()
+            .order('display_name');
+        if (!mounted || request != _loadVersion || !_sameAccount) return;
+        _applications = applications;
+        if (_application == null && applications.isNotEmpty) {
+          _package = applications.first['application_id'] as String;
+        }
         final rows = await _client
             .from('app_versions')
             .select(
@@ -133,12 +155,143 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
             .eq('platform', 'android')
             .order('version_code', ascending: false)
             .limit(30);
-        if (mounted && _sameAccount) _history = rows;
+        if (mounted && request == _loadVersion && _sameAccount) _history = rows;
       }
     } catch (_) {
       _error = 'Could not load releases. Refresh and try again.';
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _loadVersion) setState(() => _loading = false);
+    }
+  }
+
+  void _selectApplication(String? id) {
+    if (id == null || id == _package || _busy || _loading) return;
+    setState(() {
+      _package = id;
+      _history = null;
+      _clearSelection('');
+      _success = null;
+    });
+    unawaited(_load());
+  }
+
+  Future<void> _addApplication() async {
+    if (_busy || _loading) return;
+    setState(() {
+      _step = 'Reading application';
+      _error = null;
+      _success = null;
+    });
+    ({String name, Uint8List? bytes})? selected;
+    bool registered = false;
+    try {
+      final files = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['apk'],
+        withData: true,
+      );
+      if (files == null) return;
+      _ensureAccount();
+      final file = files.files.single;
+      final bytes = file.bytes;
+      if (bytes == null) throw const _ReleaseError('Could not read this APK.');
+      final metadata =
+          jsonDecode(_decode(await browser.inspectReleaseApk(bytes))!)
+              as Map<String, dynamic>;
+      _ensureAccount();
+      final id = metadata['application_id'] as String;
+      if (_applications.any((app) => app['application_id'] == id)) {
+        throw const _ReleaseError(
+          'This application is already registered. Select it from the list.',
+        );
+      }
+      final controller = TextEditingController(
+        text: id.split('.').last.replaceAll('_', ' '),
+      );
+      if (!mounted) return;
+      final name = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          backgroundColor: Colors.white,
+          title: const Text('Add application'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(id, style: const TextStyle(color: _muted)),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: controller,
+                  maxLength: 80,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Application name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: _accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (controller.text.trim().isNotEmpty) {
+                  Navigator.pop(dialog, controller.text.trim());
+                }
+              },
+              child: const Text('Add application'),
+            ),
+          ],
+        ),
+      );
+      Future<void>.delayed(
+        const Duration(milliseconds: 400),
+        controller.dispose,
+      );
+      if (!mounted || name == null) return;
+      _ensureAccount();
+      await _client.rpc<dynamic>(
+        'register_update_application',
+        params: {
+          'p_application': id,
+          'p_name': name,
+          'p_signer': metadata['signer_sha256'],
+          'p_signing_key': metadata['signing_key_sha256'],
+        },
+      );
+      _ensureAccount();
+      setState(() {
+        _package = id;
+        _history = null;
+        _clearSelection('');
+      });
+      await _load();
+      selected = (name: file.name, bytes: bytes);
+      registered = true;
+    } on _ReleaseError catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _error = 'Could not add this application. Refresh and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _step = null);
+    }
+    if (mounted && registered && selected != null) {
+      await _selectApk(() async => selected);
     }
   }
 
@@ -202,12 +355,22 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       final file = await loadFile();
       if (file == null) return;
       _ensureAccount();
+      if (_application == null) {
+        throw const _ReleaseError('Select an application first.');
+      }
       final data = file.bytes;
       if (data == null || !file.name.toLowerCase().endsWith('.apk')) {
         throw const _ReleaseError('Choose a signed .apk file.');
       }
       final inspected =
-          jsonDecode(_decode(await browser.inspectReleaseApk(data))!)
+          jsonDecode(
+                _decode(
+                  await browser.inspectReleaseApk(
+                    data,
+                    application: jsonEncode(_application),
+                  ),
+                )!,
+              )
               as Map<String, dynamic>;
       _ensureAccount();
       final code = inspected['version_code'] as int;
@@ -251,8 +414,12 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
   Future<void> _setPolicy(int code, bool required) async {
     _ensureAccount();
     await _client.rpc<dynamic>(
-      'set_store_app_update_policy',
-      params: {'p_code': code, 'p_required': required},
+      'set_application_update_policy',
+      params: {
+        'p_application': _package,
+        'p_code': code,
+        'p_required': required,
+      },
     );
   }
 
@@ -352,8 +519,9 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       }
       if (previous == null) {
         await _client.rpc<dynamic>(
-          'manage_app_update',
+          'manage_application_update',
           params: {
+            'p_application': _package,
             'p_action': 'draft',
             'p_code': code,
             'p_release': {
@@ -414,8 +582,12 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       _ensureAccount();
       setState(() => _step = 'Publishing update');
       await _client.rpc<dynamic>(
-        'manage_app_update',
-        params: {'p_action': 'publish', 'p_code': code},
+        'manage_application_update',
+        params: {
+          'p_application': _package,
+          'p_action': 'publish',
+          'p_code': code,
+        },
       );
       await _load();
       if (mounted) {
@@ -446,28 +618,15 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
     _bytes = null;
     _fileName = null;
     _notes.clear();
-    _required = false;
+    _required = true;
     _notesLocked = false;
   }
 
-  Widget _policySelector() => SegmentedButton<bool>(
-    showSelectedIcon: false,
-    segments: const [
-      ButtonSegment(
-        value: false,
-        label: Text('Optional'),
-        icon: Icon(Icons.schedule_outlined),
-      ),
-      ButtonSegment(
-        value: true,
-        label: Text('Required'),
-        icon: Icon(Icons.lock_outline_rounded),
-      ),
-    ],
-    selected: {_required},
-    onSelectionChanged: _busy || _fileName == null
+  Widget _policySelector() => _UpdatePolicyOptions(
+    requiredUpdate: _required,
+    onChanged: _busy || _fileName == null
         ? null
-        : (value) => setState(() => _required = value.single),
+        : (value) => setState(() => _required = value),
   );
 
   Widget _form() {
@@ -478,74 +637,68 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
             'Version ${info['version_name'] as String}',
             'Build ${info['version_code']}',
             '${((info['apk_file_size'] as int) / 1048576).toStringAsFixed(1)} MB',
-          ].join(' Â· ');
+          ].join(' | ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Publish an update',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            color: _ink,
-          ),
-        ),
+        const _ReleaseHeading('Publish an update', Icons.cloud_upload_outlined),
         const SizedBox(height: 16),
-        TweenAnimationBuilder<double>(
-          tween: Tween(end: info == null ? 0 : 1),
+        AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          builder: (context, progress, child) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color.lerp(
-                const Color(0xffedf5fa),
-                const Color(0xffe6f5ef),
-                progress,
-              ),
-              borderRadius: BorderRadius.circular(16),
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: info == null
+                ? const Color(0xfff0faff)
+                : const Color(0xffeaf8f1),
+            border: Border.all(
+              color: info == null
+                  ? const Color(0xff6dcaec)
+                  : const Color(0xff9bd4b4),
             ),
-            child: child,
+            borderRadius: BorderRadius.circular(14),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      info == null
-                          ? Icons.insert_drive_file_outlined
-                          : Icons.verified_outlined,
-                      color: info == null ? _accent : const Color(0xff127450),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _fileName ?? 'Signed Android APK',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: _ink,
-                        ),
-                      ),
-                    ),
-                  ],
+          child: Column(
+            children: [
+              Icon(
+                info == null
+                    ? Icons.cloud_upload_outlined
+                    : Icons.verified_outlined,
+                color: _accent,
+                size: 40,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _fileName ?? 'Drag and drop your APK here',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _ink,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
                 ),
-                if (details != null) ...[
-                  const SizedBox(height: 6),
-                  Text(details, style: const TextStyle(color: _muted)),
-                ],
-                if (kIsWeb) ...[
-                  const SizedBox(height: 12),
-                  browser.releaseApkDropZone(!_busy, _onApkDrop),
-                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                details ?? 'Signed Android APK (.apk)',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _muted),
+              ),
+              if (kIsWeb) ...[
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _choose,
-                  icon: const Icon(Icons.folder_open_outlined, size: 18),
-                  label: Text(info == null ? 'Choose APK' : 'Change APK'),
-                ),
+                browser.releaseApkDropZone(!_busy, _onApkDrop),
               ],
-            ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _accent,
+                  side: const BorderSide(color: _accent),
+                ),
+                onPressed: _busy ? null : _choose,
+                icon: const Icon(Icons.folder_open_outlined, size: 19),
+                label: Text(info == null ? 'Browse files' : 'Change APK'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 20),
@@ -555,12 +708,12 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
         ),
         const SizedBox(height: 8),
         _policySelector(),
-        const SizedBox(height: 8),
-        Text(
-          _required ? 'Older versions must update.' : 'Staff can choose Later.',
-          style: const TextStyle(color: _muted),
+        const SizedBox(height: 20),
+        const Text(
+          'Release notes',
+          style: TextStyle(color: _ink, fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 8),
         TextField(
           controller: _notes,
           enabled: !_busy && info != null,
@@ -569,7 +722,8 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
           minLines: 2,
           maxLines: 4,
           decoration: const InputDecoration(
-            labelText: 'Release notes',
+            filled: true,
+            fillColor: Colors.white,
             hintText: 'What changed in this version?',
             border: OutlineInputBorder(),
           ),
@@ -588,7 +742,8 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
           style: FilledButton.styleFrom(
             backgroundColor: _accent,
             foregroundColor: Colors.white,
-            minimumSize: const Size(0, 50),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            minimumSize: const Size(0, 48),
           ),
           onPressed: _busy || info == null ? null : _publish,
           icon: const Icon(Icons.cloud_upload_outlined),
@@ -615,16 +770,17 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       required ? 'Required' : 'Optional',
       if (published != null)
         DateFormat('dd MMM yyyy').format(published.toLocal()),
-    ].join(' Â· ');
+    ].join(' | ');
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+      titleAlignment: ListTileTitleAlignment.center,
       title: Text(
         'Version ${row['version_name'] as String}',
         style: const TextStyle(fontWeight: FontWeight.w800, color: _ink),
       ),
       subtitle: Text(summary, style: const TextStyle(color: _muted)),
       leading: Icon(
-        live ? Icons.check_circle_rounded : Icons.android_rounded,
+        Icons.android_rounded,
         color: live ? const Color(0xff127450) : _accent,
       ),
       trailing: live
@@ -652,13 +808,9 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (latest) ...[
-          const Text(
+          const _ReleaseHeading(
             'Latest published release',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: _ink,
-            ),
+            Icons.layers_outlined,
           ),
           const SizedBox(height: 12),
           Container(
@@ -672,14 +824,7 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                 : _releaseRow(live, true),
           ),
         ] else ...[
-          const Text(
-            'Release history',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: _ink,
-            ),
-          ),
+          const _ReleaseHeading('Release history', Icons.history_rounded),
           if (history.length <= (live == null ? 0 : 1))
             const Padding(
               padding: EdgeInsets.only(top: 10),
@@ -700,21 +845,28 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: const Color(0xfff4f7fb),
+    color: const Color(0xfff3faff),
     child: LayoutBuilder(
       builder: (context, size) {
         final compact = size.maxWidth < 620;
-        final gutter = compact ? 16.0 : 32.0;
+        final live = _history
+            ?.where((entry) => entry['release_status'] == 'published')
+            .firstOrNull;
         return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 32),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 16 : 32,
+            24,
+            compact ? 16 : 32,
+            32,
+          ),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1160),
+              constraints: const BoxConstraints(maxWidth: 1440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(left: 20),
+                    padding: const EdgeInsets.only(left: 16),
                     child: Row(
                       children: [
                         Expanded(
@@ -722,21 +874,16 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Store Picking / Android',
-                                style: TextStyle(
-                                  color: _accent,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                'Configuration  /  App updates',
+                                style: TextStyle(color: _muted, fontSize: 13),
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 8),
                               Semantics(
                                 header: true,
                                 child: Text(
                                   'App updates',
                                   style: TextStyle(
                                     fontSize: compact ? 26 : 32,
-                                    height: 1.15,
                                     fontWeight: FontWeight.w800,
                                     color: _ink,
                                   ),
@@ -745,24 +892,97 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                             ],
                           ),
                         ),
-                        IconButton.outlined(
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: _ink,
+                            side: const BorderSide(color: _accent),
+                          ),
                           onPressed: _loading || _busy ? null : _load,
-                          tooltip: 'Refresh releases',
-                          icon: const Icon(Icons.refresh_rounded),
+                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                          label: const Text('Refresh'),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 24),
                   if (_loading && _history == null)
-                    const Center(child: CircularProgressIndicator())
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
                   else if (!_allowed || !_sameAccount)
                     Text(
                       _error ??
                           'This page is restricted to the release administrator.',
                     )
                   else ...[
-                    if (_error != null || _success != null)
+                    LayoutBuilder(
+                      builder: (_, constraints) {
+                        final picker = DropdownButtonFormField<String>(
+                          key: ValueKey(_package),
+                          initialValue: _application == null ? null : _package,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Application',
+                            prefixIcon: Icon(
+                              Icons.apps_rounded,
+                              color: _accent,
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: _applications
+                              .map(
+                                (app) => DropdownMenuItem(
+                                  value: app['application_id'] as String,
+                                  child: Text(
+                                    app['display_name'] as String,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: _busy || _loading
+                              ? null
+                              : _selectApplication,
+                        );
+                        final add = OutlinedButton.icon(
+                          onPressed: _busy || _loading ? null : _addApplication,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Add application'),
+                        );
+                        return constraints.maxWidth < 500
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  picker,
+                                  const SizedBox(height: 12),
+                                  add,
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(child: picker),
+                                  const SizedBox(width: 16),
+                                  add,
+                                ],
+                              );
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      child: _ApplicationBanner(
+                        key: ValueKey(_package),
+                        name: _applicationName,
+                        version: live?['version_name'] as String?,
+                        compact: compact,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    if (_error != null || (_success?.isNotEmpty ?? false))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
                         child: Semantics(
@@ -778,50 +998,65 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                           ),
                         ),
                       ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: const Color(0xffdce5ed)),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.all(compact ? 16 : 26),
-                        child: LayoutBuilder(
-                          builder: (_, inner) {
-                            if (inner.maxWidth < 760) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _releases(latest: true),
-                                  const Divider(height: 36),
-                                  _form(),
-                                  const Divider(height: 36),
-                                  _releases(latest: false),
-                                ],
-                              );
-                            }
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 6, child: _form()),
-                                const SizedBox(width: 32),
-                                Expanded(
-                                  flex: 5,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _releases(latest: true),
-                                      const SizedBox(height: 24),
-                                      _releases(latest: false),
-                                    ],
-                                  ),
+                    LayoutBuilder(
+                      builder: (_, inner) {
+                        final upload = _ReleasePanel(child: _form());
+                        final history = _ReleasePanel(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _releases(latest: true),
+                              const SizedBox(height: 26),
+                              _releases(latest: false),
+                              const SizedBox(height: 30),
+                              Container(
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xffe9f8ff),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
+                                child: const Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _ReleaseHeading(
+                                      'Before publishing',
+                                      Icons.verified_user_outlined,
+                                    ),
+                                    SizedBox(height: 12),
+                                    Text(
+                                      'Upload a signed APK for the selected application.',
+                                      style: TextStyle(color: _ink),
+                                    ),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'Check the update policy and release notes.',
+                                      style: TextStyle(color: _ink),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (inner.maxWidth < 850) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              upload,
+                              const SizedBox(height: 20),
+                              history,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 6, child: upload),
+                            const SizedBox(width: 20),
+                            Expanded(flex: 5, child: history),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ],

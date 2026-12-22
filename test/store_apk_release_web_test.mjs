@@ -135,3 +135,19 @@ test('drop zone accepts one APK and rejects wrong, multiple, empty and disabled 
   await disabled.dispatch('drop', [apk]);
   assert.deepEqual(disabled.delivered, []);
 });
+
+
+test('application enrollment reads identity and updates enforce the selected app pins', {
+  skip: !process.env.STORE_APK_FIXTURE,
+}, async () => {
+  const apk = new Uint8Array(await readFile(process.env.STORE_APK_FIXTURE));
+  const enrollment = JSON.parse(await storeApkRelease.inspect(apk, 'null'));
+  assert.equal(enrollment.ok, true);
+  const metadata = JSON.parse(enrollment.value);
+  assert.equal(metadata.application_id, 'com.alainpharmacy.mobile_order_picking');
+  const expected = {application_id: metadata.application_id, signer_sha256: metadata.signer_sha256, signing_key_sha256: metadata.signing_key_sha256};
+  assert.equal(JSON.parse(await storeApkRelease.inspect(apk, JSON.stringify(expected))).ok, true);
+  assert.equal(JSON.parse(await storeApkRelease.inspect(apk, JSON.stringify({...expected, application_id: 'com.example.second'}))).message, 'This APK is for a different application.');
+  assert.equal(JSON.parse(await storeApkRelease.inspect(apk, JSON.stringify({...expected, signer_sha256: '0'.repeat(64)}))).message, 'This APK uses a different signing certificate.');
+  assert.equal(JSON.parse(await storeApkRelease.inspect(apk, JSON.stringify({...expected, signing_key_sha256: '0'.repeat(64)}))).message, 'This APK uses a different signing key.');
+});

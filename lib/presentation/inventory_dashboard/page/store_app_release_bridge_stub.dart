@@ -2,8 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
-Future<String> inspectReleaseApk(Uint8List bytes) async =>
-    throw UnsupportedError('Use the browser to manage app releases.');
+Future<String> inspectReleaseApk(
+  Uint8List bytes, {
+  String? application,
+}) async => throw UnsupportedError('Use the browser to manage app releases.');
 
 Future<String> uploadReleaseApk(
   Uint8List bytes,

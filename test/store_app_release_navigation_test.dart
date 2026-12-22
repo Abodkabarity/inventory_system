@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:daily_order/presentation/inventory_dashboard/page/store_app_release_page.dart';
 import 'package:daily_order/domain/entities/inventory_page.dart';
@@ -20,11 +22,30 @@ SupabaseClient _client(List<String> calls) => SupabaseClient(
     final Object body;
     if (request.url.path.endsWith('/can_manage_store_app_updates')) {
       body = true;
+    } else if (request.url.path.endsWith('/app_update_applications')) {
+      body = [
+        {
+          'application_id': 'com.alainpharmacy.mobile_order_picking',
+          'display_name': 'Store Picking',
+          'signer_sha256': 'store-pin',
+          'signing_key_sha256': 'store-key',
+        },
+        {
+          'application_id': 'com.example.second',
+          'display_name': 'Second application',
+          'signer_sha256': 'second-pin',
+          'signing_key_sha256': 'second-key',
+        },
+      ];
     } else if (request.url.path.endsWith('/app_versions')) {
       body = [
         {
           'version_code': 17,
-          'version_name': '1.0.16',
+          'version_name':
+              request.url.queryParameters['application_id'] ==
+                  'eq.com.example.second'
+              ? '2.0.1'
+              : '1.0.16',
           'release_status': 'published',
           'force_update': false,
           'published_at': '2026-12-18T12:00:00Z',
@@ -66,6 +87,21 @@ Future<void> _identity(SupabaseClient client, String id) {
 }
 
 void main() {
+  setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT'] ?? 'C:/flutter';
+    for (final font in {
+      'Roboto': 'Roboto-Regular.ttf',
+      'Ahem': 'Roboto-Regular.ttf',
+      'MaterialIcons': 'MaterialIcons-Regular.otf',
+    }.entries) {
+      await (FontLoader(font.key)..addFont(
+            File(
+              '$root/bin/cache/artifacts/material_fonts/${font.value}',
+            ).readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    }
+  });
   testWidgets(
     'authorized release workspace shares navigation and retains its state',
     (tester) async {
@@ -136,6 +172,7 @@ void main() {
       expect(find.textContaining('Build 17'), findsOneWidget);
       expect(calls, [
         '/rest/v1/rpc/can_manage_store_app_updates',
+        '/rest/v1/app_update_applications',
         '/rest/v1/app_versions',
       ]);
 
@@ -149,7 +186,7 @@ void main() {
       await tester.tap(find.text('App updates'));
       await tester.pumpAndSettle();
       expect(find.text('Version 1.0.16'), findsOneWidget);
-      expect(calls.length, 2);
+      expect(calls.length, 3);
       await tester.binding.setSurfaceSize(const Size(480, 760));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -161,6 +198,54 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Version 1.0.16'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'application selection reloads only that app and keeps the shared dashboard',
+    (tester) async {
+      final calls = <String>[];
+      final client = (await tester.runAsync(() async => _client(calls)))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      await _identity(client, storeReleaseAdministrator);
+      await tester.binding.setSurfaceSize(const Size(1380, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: StoreAppReleasePage(client: client)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Version 1.0.16'), findsOneWidget);
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second application').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Version 2.0.1'), findsOneWidget);
+      final requiredOption = find.ancestor(
+        of: find.text('Required'),
+        matching: find.byType(Semantics),
+      );
+      expect(
+        tester
+            .widgetList<Semantics>(requiredOption)
+            .any((widget) => widget.properties.selected == true),
+        isTrue,
+      );
+      expect(find.text('Version 1.0.16'), findsNothing);
+      expect(find.text('Current version  2.0.1'), findsOneWidget);
+      expect(
+        Navigator.of(tester.element(find.text('Version 2.0.1'))).canPop(),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/app_updates_selected_application.png'),
+      );
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

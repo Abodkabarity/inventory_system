@@ -36,10 +36,10 @@
       done: () => offset === bytes.length,
     };
   }
-  async function verifySignature(bytes, eocd, central) {
+  async function verifySignature(bytes, eocd, central, expected) {
     const {u32, u64} = reader(bytes);
     check(decoder.decode(bytes.subarray(central - 16, central)) === 'APK Sig Block 42',
-      'Select a signed Store Picking APK.');
+      'Select a signed Android APK.');
     const length = u64(central - 24);
     const block = central - length - 8;
     check(block >= 0 && length >= 24 && u64(block) === length);
@@ -48,7 +48,7 @@
       const size = u64(i);
       check(size >= 4 && size <= central - 24 - i - 8);
       const id = u32(i + 8);
-      check(id !== 0xf05368c0 && id !== 0x1b93ad61, 'Select the standard Store Picking release APK.');
+      check(id !== 0xf05368c0 && id !== 0x1b93ad61, 'Select a standard Android release APK.');
       if (id === 0x7109871a) {
         check(!value);
         value = bytes.subarray(i + 12, i + 8 + size);
@@ -63,7 +63,8 @@
     const signed = record.next();
     const signatures = packed(record.next());
     const keyBytes = record.next();
-    check(record.done() && hex(await sha(keyBytes)) === signingKey, 'This APK uses a different signing key.');
+    const actualKey = hex(await sha(keyBytes));
+    check(record.done() && (!expected || actualKey === expected.signing_key_sha256), 'This APK uses a different signing key.');
     const signature = signatures.next();
     check(signatures.done() && reader(signature).u32(0) === 0x103);
     const key = await crypto.subtle.importKey('spki', keyBytes,
@@ -81,13 +82,14 @@
     if (!signedReader.done()) check(signedReader.next().length === 0);
     check(signedReader.done());
     const cert = certificates.next();
-    check(certificates.done() && hex(await sha(cert)) === signer,
+    const actualSigner = hex(await sha(cert));
+    check(certificates.done() && (!expected || actualSigner === expected.signer_sha256),
       'This APK uses a different signing certificate.');
     const digestRecord = digests.next();
     check(digests.done() && reader(digestRecord).u32(0) === 0x103);
     const digestReader = packed(digestRecord.subarray(4));
-    const expected = digestReader.next();
-    check(digestReader.done() && expected.length === 32);
+    const expectedDigest = digestReader.next();
+    check(digestReader.done() && expectedDigest.length === 32);
     const tail = bytes.slice(eocd);
     new DataView(tail.buffer).setUint32(16, block, true);
     const sections = [bytes.subarray(0, block), bytes.subarray(central, eocd), tail];
@@ -108,9 +110,10 @@
         offset += 32;
       }
     }
-    check(hex(await sha(all)) === hex(expected), 'The signed APK content has been changed.');
+    check(hex(await sha(all)) === hex(expectedDigest), 'The signed APK content has been changed.');
+    return {signer_sha256: actualSigner, signing_key_sha256: actualKey};
   }
-  function manifestMetadata(bytes) {
+  function manifestMetadata(bytes, expected) {
     const {u16, u32} = reader(bytes);
     check(u16(0) === 3 && u32(4) === bytes.length, 'Invalid Android manifest.');
     let strings;
@@ -157,7 +160,9 @@
       i += size;
     }
     const manifest = tags.manifest, sdk = tags['uses-sdk'], app = tags.application;
-    check(manifest?.get('package') === packageId, 'This APK is for a different application.');
+    const application_id = manifest?.get('package');
+    check(typeof application_id === 'string' && /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(application_id), 'Invalid application ID.');
+    check(!expected || application_id === expected.application_id, 'This APK is for a different application.');
     check(app && !manifest.has('split') && !manifest.get('versionCodeMajor') &&
       ![true, 1, 0xffffffff, 'true'].includes(app.get('debuggable')), 'Use a standalone release APK.');
     const version_code = Number(manifest.get('versionCode'));
@@ -168,9 +173,10 @@
       typeof version_name === 'string' && version_name.trim().length > 0 && version_name.length <= 80 &&
       Number.isInteger(min_sdk) && min_sdk >= 24 && (max_sdk === null || Number.isInteger(max_sdk) && max_sdk >= min_sdk),
       'Invalid Android version or SDK metadata.');
-    return {version_code, version_name, min_sdk, max_sdk};
+    return {application_id, version_code, version_name, min_sdk, max_sdk};
   }
-  async function inspect(bytes) {
+  async function inspect(bytes, raw) {
+    const expected = raw === undefined ? {application_id: packageId, signer_sha256: signer, signing_key_sha256: signingKey} : JSON.parse(raw);
     check(bytes.length >= 22 && bytes.length <= 200 * megabyte, 'Choose an APK under 200 MB.');
     const {u16, u32} = reader(bytes);
     let eocd = bytes.length - 22;
@@ -179,7 +185,7 @@
     check(eocd >= lower && u32(eocd + 4) === 0 && u16(eocd + 8) === u16(eocd + 10));
     const central = u32(eocd + 16);
     check(central >= 32 && central + u32(eocd + 12) === eocd);
-    await verifySignature(bytes, eocd, central);
+    const identity = await verifySignature(bytes, eocd, central, expected);
     let i = central;
     const entries = new Map();
     for (let row = 0; row < u16(eocd + 10); row++) {
@@ -209,8 +215,8 @@
     check(supported.length > 0 && Array.from(entries.keys()).every(name =>
       !/^lib\/[^/]+\/[^/]+\.so$/.test(name) || supported.includes(name.split('/')[1])),
       'No supported Flutter Android build was found.');
-    return JSON.stringify({...manifestMetadata(manifest), apk_file_size: bytes.length,
-      apk_sha256: hex(await sha(bytes)), signer_sha256: signer, abis: supported.sort()});
+    return JSON.stringify({...manifestMetadata(manifest, expected), ...identity, apk_file_size: bytes.length,
+      apk_sha256: hex(await sha(bytes)), abis: supported.sort()});
   }
 
   function endpoint(base) {

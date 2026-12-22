@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 external _BrowserReleases get _browser;
 
 extension type _BrowserReleases._(JSObject _) implements JSObject {
-  external JSPromise<JSString> inspect(JSUint8Array bytes);
+  external JSPromise<JSString> inspect(JSUint8Array bytes, String application);
   external JSPromise<JSString> upload(
     JSUint8Array bytes,
     String config,
@@ -17,8 +17,11 @@ extension type _BrowserReleases._(JSObject _) implements JSObject {
   external void bindDropZone(JSObject element, bool enabled, JSFunction onDrop);
 }
 
-Future<String> inspectReleaseApk(Uint8List bytes) async =>
-    (await _browser.inspect(bytes.toJS).toDart).toDart;
+Future<String> inspectReleaseApk(
+  Uint8List bytes, {
+  String? application,
+}) async =>
+    (await _browser.inspect(bytes.toJS, application ?? 'null').toDart).toDart;
 
 Future<String> uploadReleaseApk(
   Uint8List bytes,
