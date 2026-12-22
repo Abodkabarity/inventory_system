@@ -865,31 +865,64 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Configuration  /  App updates',
-                          style: TextStyle(color: _muted, fontSize: 13),
-                        ),
-                        const SizedBox(height: 8),
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            'App updates',
-                            style: TextStyle(
-                              fontSize: compact ? 26 : 32,
-                              fontWeight: FontWeight.w800,
-                              color: _ink,
+                  LayoutBuilder(
+                    builder: (context, layout) {
+                      final title = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Configuration  /  App updates',
+                            style: TextStyle(color: _muted, fontSize: 13),
+                          ),
+                          const SizedBox(height: 6),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'App updates',
+                              style: TextStyle(
+                                fontSize: compact ? 26 : 32,
+                                fontWeight: FontWeight.w800,
+                                color: _ink,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      );
+                      if (!_allowed ||
+                          !_sameAccount ||
+                          (_loading && _history == null)) {
+                        return title;
+                      }
+                      final controls = _ApplicationControls(
+                        applications: _applications,
+                        selectedId: _package,
+                        selectedName: _application == null
+                            ? 'Choose application'
+                            : _applicationName,
+                        onSelect: _busy || _loading ? null : _selectApplication,
+                        onAdd: _busy || _loading ? null : _addApplication,
+                      );
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(14) / 14;
+                      if (layout.maxWidth < 800 * scale) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            title,
+                            const SizedBox(height: 16),
+                            controls,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: title),
+                          SizedBox(width: 454 * scale, child: controls),
+                        ],
+                      );
+                    },
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   if (_loading && _history == null)
                     const Padding(
                       padding: EdgeInsets.all(32),
@@ -901,110 +934,6 @@ class _StoreAppReleasePageState extends State<StoreAppReleasePage> {
                           'This page is restricted to the release administrator.',
                     )
                   else ...[
-                    LayoutBuilder(
-                      builder: (_, constraints) {
-                        final picker = DropdownButtonFormField<String>(
-                          key: ValueKey(_package),
-                          initialValue: _application == null ? null : _package,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 16,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.apps_rounded,
-                              color: _accent,
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(12),
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.all(
-                                Radius.circular(12),
-                              ),
-                              borderSide: BorderSide(color: Color(0xffccdce9)),
-                            ),
-                          ),
-                          items: _applications
-                              .map(
-                                (app) => DropdownMenuItem(
-                                  value: app['application_id'] as String,
-                                  child: Text(
-                                    app['display_name'] as String,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _busy || _loading
-                              ? null
-                              : _selectApplication,
-                        );
-                        final add = SizedBox(
-                          height: 56,
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _ink,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              textStyle: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                            onPressed: _busy || _loading
-                                ? null
-                                : _addApplication,
-                            icon: const Icon(Icons.add_rounded, size: 20),
-                            label: const Text('Add application'),
-                          ),
-                        );
-                        final field = SizedBox(height: 56, child: picker);
-                        final controls = constraints.maxWidth < 500
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  field,
-                                  const SizedBox(height: 12),
-                                  add,
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Expanded(child: field),
-                                  const SizedBox(width: 12),
-                                  add,
-                                ],
-                              );
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Application',
-                              style: TextStyle(
-                                color: _ink,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            controls,
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 18),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 180),
                       child: _ApplicationBanner(

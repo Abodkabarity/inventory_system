@@ -218,17 +218,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Version 1.0.16'), findsOneWidget);
       expect(find.text('Refresh'), findsNothing);
-      final fieldBounds = tester.getRect(
-        find.byType(DropdownButtonFormField<String>),
-      );
+      final fieldBounds = tester.getRect(find.byTooltip('Choose application'));
       final addBounds = tester.getRect(
         find.widgetWithText(FilledButton, 'Add application'),
       );
       expect(addBounds.height, fieldBounds.height);
       expect(addBounds.top, fieldBounds.top);
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      expect(fieldBounds.width, lessThan(320));
+      await tester.tap(find.byTooltip('Choose application'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Second application').last);
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Second application'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Version 2.0.1'), findsOneWidget);
       final requiredOption = find.ancestor(

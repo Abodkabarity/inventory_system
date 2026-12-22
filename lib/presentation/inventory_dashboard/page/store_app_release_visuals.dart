@@ -1,5 +1,141 @@
 part of 'store_app_release_page.dart';
 
+class _ApplicationControls extends StatelessWidget {
+  const _ApplicationControls({
+    required this.applications,
+    required this.selectedId,
+    required this.selectedName,
+    required this.onSelect,
+    required this.onAdd,
+  });
+
+  final List<Map<String, dynamic>> applications;
+  final String selectedId;
+  final String selectedName;
+  final ValueChanged<String>? onSelect;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final height = 58.0 * (scale < 1 ? 1 : scale);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+    final canSelect = onSelect != null && applications.isNotEmpty;
+    final picker = SizedBox(
+      height: height,
+      child: Material(
+        color: Colors.white,
+        shape: shape.copyWith(side: const BorderSide(color: Color(0xffc9dbe7))),
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<String>(
+          tooltip: 'Choose application',
+          enabled: canSelect,
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 6),
+          color: Colors.white,
+          shape: shape,
+          onSelected: onSelect,
+          itemBuilder: (_) => [
+            for (final app in applications)
+              CheckedPopupMenuItem<String>(
+                value: app['application_id'] as String,
+                checked: app['application_id'] == selectedId,
+                child: Text(app['display_name'] as String),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe6f5fb),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(
+                      Icons.apps_rounded,
+                      size: 19,
+                      color: Color(0xff067899),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Application',
+                        style: TextStyle(
+                          color: _muted,
+                          fontSize: 12,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        selectedName,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: canSelect ? _ink : _muted,
+                          fontSize: 15,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.unfold_more_rounded, size: 18, color: _muted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final add = SizedBox(
+      height: height,
+      child: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          shape: shape,
+          backgroundColor: _ink,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+        ),
+        onPressed: onAdd,
+        icon: const Icon(Icons.add_rounded, size: 19),
+        label: const Text(
+          'Add application',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (_, layout) {
+        if (layout.maxWidth < 380 * scale) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [picker, const SizedBox(height: 8), add],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: picker),
+            const SizedBox(width: 10),
+            add,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _ReleaseHeading extends StatelessWidget {
   const _ReleaseHeading(this.label, this.icon);
   final String label;
