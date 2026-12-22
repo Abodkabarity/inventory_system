@@ -15,12 +15,16 @@ class VerificationPage extends StatefulWidget {
   final VoidCallback onHome;
   final List<String> verifierNames;
   final Widget Function(ValueChanged<List<String>>)? cameraBuilder;
+  final Widget Function(Widget)? updateCheckpoint;
+  final VoidCallback? onCheckForUpdates;
   const VerificationPage({
     super.key,
     required this.controller,
     required this.onHome,
     this.verifierNames = const [],
     this.cameraBuilder,
+    this.updateCheckpoint,
+    this.onCheckForUpdates,
   });
   @override
   State<VerificationPage> createState() => _VerificationPageState();
@@ -644,7 +648,14 @@ class _VerificationPageState extends State<VerificationPage>
     listenable: c,
     builder: (context, _) {
       final w = c.workspace;
-      return PopScope(
+      final safeToUpdate =
+          ready &&
+          !c.hasWork &&
+          !c.busy &&
+          !c.uncertain &&
+          !scanFlowOpen &&
+          !choosingIdentity;
+      final page = PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop && !c.busy) widget.onHome();
@@ -669,6 +680,12 @@ class _VerificationPageState extends State<VerificationPage>
               icon: const Icon(Icons.arrow_back),
             ),
             actions: [
+              if (safeToUpdate && widget.onCheckForUpdates != null)
+                IconButton(
+                  tooltip: 'Check for updates',
+                  onPressed: widget.onCheckForUpdates,
+                  icon: const Icon(Icons.system_update_outlined),
+                ),
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: c.busy ? null : () => run(c.refresh),
@@ -709,6 +726,7 @@ class _VerificationPageState extends State<VerificationPage>
                 ),
         ),
       );
+      return safeToUpdate ? widget.updateCheckpoint?.call(page) ?? page : page;
     },
   );
   Widget _summary() {

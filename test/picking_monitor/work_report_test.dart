@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:daily_order/presentation/store_dashboard/picking_monitor/picking_batch_issues_report.dart';
 import 'package:daily_order/presentation/store_dashboard/picking_monitor/picking_monitor_models.dart';
 import 'package:daily_order/presentation/store_dashboard/picking_monitor/picking_monitor_page.dart';
 import 'package:daily_order/presentation/store_dashboard/picking_monitor/picking_monitor_repository.dart';
@@ -32,7 +33,16 @@ final reportSection = MonitorSection(
 );
 
 class ReportRepository extends FakeMonitorRepository
-    implements PickingIssuesReportRepository {
+    implements
+        PickingIssuesReportRepository,
+        PickingBatchIssuesReportRepository {
+  int batchReads = 0;
+  @override
+  Future<Map<String, dynamic>> batchIssuesReport(String date) async {
+    batchReads++;
+    return {'movement_date': date, 'rows': <Map<String, dynamic>>[]};
+  }
+
   int reportReads = 0;
   @override
   Future<Map<String, dynamic>> issuesReport(String date) async {
@@ -42,6 +52,34 @@ class ReportRepository extends FakeMonitorRepository
 }
 
 void main() {
+  test(
+    'batch issue workbook exports numeric quantities and exact batch/employee strings',
+    () {
+      final out = Directory('outputs/batch_issues')
+        ..createSync(recursive: true);
+      File('${out.path}/batch_issues.xlsx').writeAsBytesSync(
+        buildPickingBatchIssuesReport(
+          orderDate: '2026-12-22',
+          rows: [
+            {
+              'branch': 'Sample',
+              'category': 'Medicine',
+              'item_code': '0001',
+              'description': '=Product',
+              'batch_no': '000009',
+              'batch_qty': 5,
+              'expected_qty': 10,
+              'qty': 7,
+              'prepared_by': '001025',
+            },
+          ],
+        ),
+      );
+      File('${out.path}/empty_batch_issues.xlsx').writeAsBytesSync(
+        buildPickingBatchIssuesReport(orderDate: '2026-12-22', rows: []),
+      );
+    },
+  );
   test(
     'timing parses UTC offsets, freezes completed work and preserves missing historical starts',
     () {
@@ -169,6 +207,8 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Export time report'), findsOneWidget);
         expect(find.text('Export issues report'), findsOneWidget);
+        expect(find.text('Export batch issues report'), findsOneWidget);
+        expect(repo.batchReads, 0);
         expect(find.text('Prep: 36.7 min'), findsOneWidget);
         expect(find.text('Scan: 10.5 min'), findsOneWidget);
         expect(repo.reportReads, 0);

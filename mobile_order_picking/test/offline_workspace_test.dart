@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'dart:async';
+import 'package:mobile_order_picking/domain/batch_pick.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_order_picking/data/offline_workspace.dart';
 import 'pick_completion_test.dart' show product;
@@ -16,6 +17,77 @@ class DelayedWorkspace extends OfflineWorkspace {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'batch notes survive restart, keep Qty, freeze exact upload and clear without Qty change',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final row = {
+        'id': 'L',
+        'item_code': 'P1',
+        'revision': 1,
+        'status': 'reserved',
+        'qty': 10,
+        'expected_qty': 10,
+        'allocations': [
+          {'batch_no': '00001', 'qty': 5},
+          {'batch_no': 'B2', 'qty': 5},
+        ],
+      };
+      final workspace = OfflineWorkspace('batch-notes', {});
+      await workspace.persist({
+        'lines': [row],
+        'base': {'P1': row},
+        'dirty': {},
+      });
+      final result = await workspace.act(
+        'confirm_pick',
+        product('P1'),
+        7,
+        product('P1').barcode,
+        false,
+        missingBatches: const [BatchAllocation(batchNo: '00001', qty: 5)],
+      );
+      expect(result.line!.qty, 7);
+      expect(result.line!.allocations.map((b) => b.qty), [5, 2]);
+      final restored = (await OfflineWorkspace.load('batch-notes'))!;
+      expect(restored.lines['P1']!.missingBatches.first.batchNo, '00001');
+      final first = await restored.freeze();
+      expect((first['rows'] as List).single['missing_batches'], [
+        {'batch_no': '00001', 'qty': 5},
+      ]);
+      final restarted = (await OfflineWorkspace.load('batch-notes'))!;
+      expect(await restarted.freeze(), first);
+      await expectLater(
+        restarted.act(
+          'amend_pick',
+          product('P1'),
+          7,
+          product('P1').barcode,
+          false,
+          missingBatches: const [],
+        ),
+        throwsStateError,
+      );
+      // Simulate a confirmed sync response, then change only the informational marker.
+      await restarted.persist({...restarted.data, 'pending': null});
+      await restarted.act(
+        'amend_pick',
+        product('P1'),
+        7,
+        product('P1').barcode,
+        false,
+        missingBatches: const [],
+      );
+      expect(restarted.lines['P1']!.qty, 7);
+      expect(restarted.lines['P1']!.missingBatches, isEmpty);
+      expect(
+        (restarted.data['dirty'] as Map)['P1']['missing_batches'],
+        isEmpty,
+      );
+      expect(BatchPick.fromJson(row).missingBatches, isEmpty);
+    },
+  );
   test(
     'exit cannot freeze an empty payload while a quantity save is in flight',
     () async {

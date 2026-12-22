@@ -25,6 +25,10 @@ abstract interface class StockImportRepository {
   Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params);
 }
 
+abstract interface class PickingBatchIssuesReportRepository {
+  Future<Map<String, dynamic>> batchIssuesReport(String date);
+}
+
 abstract class PickingIssuesReportRepository {
   Future<Map<String, dynamic>> issuesReport(String date);
 }
@@ -69,6 +73,7 @@ class SupabasePickingMonitorRepository
         StockImportRepository,
         VerificationReviewRepository,
         PickingIssuesReportRepository,
+        PickingBatchIssuesReportRepository,
         BranchFinishRepository,
         PartialTransferExportRepository {
   @override
@@ -79,6 +84,17 @@ class SupabasePickingMonitorRepository
         .timeout(Duration(seconds: params['p_action'] == 'publish' ? 90 : 20));
     _account();
     return Map<String, dynamic>.from(data as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> batchIssuesReport(String date) async {
+    final data = Map<String, dynamic>.from(
+      await _rpc('store_pick_batch_issues_report', {'p_date': date}) as Map,
+    );
+    if (data['movement_date'] != date) {
+      throw const FormatException('Report scope changed.');
+    }
+    return data;
   }
 
   @override

@@ -608,6 +608,7 @@ class MobileOrderRepositoryImpl
     int revision = 0,
     String? barcode,
     bool returned = false,
+    List<BatchAllocation>? missingBatches,
   }) async {
     _requireCurrent(date);
     if (_offline != null) {
@@ -619,13 +620,24 @@ class MobileOrderRepositoryImpl
       if (_offline!.data['completed'] == true &&
           !{'view', 'scan_reserve'}.contains(action)) {
         final old = _offline!.lines[itemCode]!;
-        if (action == 'amend_pick' && qty == old.qty) {
+        if (action == 'amend_pick' &&
+            qty == old.qty &&
+            (missingBatches == null ||
+                missingBatches.length == old.missingBatches.length &&
+                    missingBatches.every(old.missingBatches.contains))) {
           return _offline!.view(old);
         }
         await _reopenUpdates(itemCode);
       }
       _requireCurrent(date);
-      return _offline!.act(action, item, qty, barcode, returned);
+      return _offline!.act(
+        action,
+        item,
+        qty,
+        barcode,
+        returned,
+        missingBatches: missingBatches,
+      );
     }
     return remote.batchAction(
       action: action,
@@ -638,6 +650,7 @@ class MobileOrderRepositoryImpl
       revision: revision,
       barcode: barcode,
       returned: returned,
+      missingBatches: missingBatches,
     );
   }
 

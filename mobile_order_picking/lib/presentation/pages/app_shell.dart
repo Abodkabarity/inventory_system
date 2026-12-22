@@ -14,26 +14,52 @@ import 'category_select_page.dart';
 import 'login_page.dart';
 import 'pick_list_page.dart';
 import '../widgets/picking_snack_bar.dart';
+import '../../updates/android_updates.dart';
+import '../../updates/update_checkpoint.dart';
 
 class AppShell extends StatefulWidget {
   final VerificationController Function()? verificationFactory;
-  const AppShell({super.key, this.verificationFactory});
+  final AndroidUpdates? updates;
+  const AppShell({super.key, this.verificationFactory, this.updates});
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  Widget _updateCheckpoint(Widget page) {
+    final updates = widget.updates;
+    return updates == null
+        ? page
+        : UpdateCheckpoint(updates: updates, child: page);
+  }
+
+  VoidCallback? get _manualUpdate {
+    final updates = widget.updates;
+    return updates == null
+        ? null
+        : () => unawaited(updates.check(manual: true));
+  }
+
   String? _mode;
   VerificationController? _verification;
+  StreamSubscription<void>? _updateAuth;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final updates = widget.updates;
+    if (updates != null) {
+      _updateAuth = updates.source.sessionChanges.listen((_) {
+        unawaited(updates.check());
+      });
+      unawaited(updates.resumed());
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_updateAuth?.cancel());
     super.dispose();
   }
 
@@ -46,6 +72,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       bloc.add(WorkspaceSuspended());
     } else if (state == AppLifecycleState.resumed) {
       bloc.add(WorkspaceResumed());
+      final updates = widget.updates;
+      if (updates != null) unawaited(updates.resumed());
     }
   }
 
@@ -89,6 +117,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               );
           return VerificationPage(
             controller: _verification!,
+            updateCheckpoint: widget.updates == null ? null : _updateCheckpoint,
+            onCheckForUpdates: _manualUpdate,
             onHome: () =>
                 context.read<MobileOrderBloc>().add(LogoutRequested()),
           );
@@ -96,6 +126,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (_mode == 'verify') {
           return VerificationPage(
             controller: _verification!,
+            updateCheckpoint: widget.updates == null ? null : _updateCheckpoint,
+            onCheckForUpdates: _manualUpdate,
             verifierNames: state.pickerNames,
             onHome: () => setState(() {
               _mode = null;
@@ -105,24 +137,27 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         }
         if (_mode == null &&
             state.status == MobileOrderStatus.branchSelection) {
-          return Stack(
-            children: [
-              WorkModePage(
-                onPrepare: () => setState(() => _mode = 'prepare'),
-                onVerify: () => setState(() {
-                  _mode = 'verify';
-                  final date = ymd(operationalDateUae());
-                  _verification = VerificationController(
-                    SupabaseVerificationGateway(Supabase.instance.client),
-                    date,
-                    activeCycleDate: () => ymd(operationalDateUae()),
-                  );
-                }),
-                onLogout: () =>
-                    context.read<MobileOrderBloc>().add(LogoutRequested()),
-              ),
-              _MessageBanner(state: state),
-            ],
+          return _updateCheckpoint(
+            Stack(
+              children: [
+                WorkModePage(
+                  onCheckForUpdates: _manualUpdate,
+                  onPrepare: () => setState(() => _mode = 'prepare'),
+                  onVerify: () => setState(() {
+                    _mode = 'verify';
+                    final date = ymd(operationalDateUae());
+                    _verification = VerificationController(
+                      SupabaseVerificationGateway(Supabase.instance.client),
+                      date,
+                      activeCycleDate: () => ymd(operationalDateUae()),
+                    );
+                  }),
+                  onLogout: () =>
+                      context.read<MobileOrderBloc>().add(LogoutRequested()),
+                ),
+                _MessageBanner(state: state),
+              ],
+            ),
           );
         }
         final Widget page;

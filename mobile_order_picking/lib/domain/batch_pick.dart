@@ -28,6 +28,7 @@ class BatchStock extends Equatable {
 }
 
 class BatchPick extends Equatable {
+  final List<BatchAllocation> missingBatches;
   final bool pendingUpdate;
   final String preparedBy;
   final bool notFound;
@@ -42,6 +43,7 @@ class BatchPick extends Equatable {
   final String scannedBarcode;
   final List<BatchAllocation> allocations;
   const BatchPick({
+    this.missingBatches = const [],
     this.pendingUpdate = false,
     this.preparedBy = '',
     this.notFound = false,
@@ -57,6 +59,9 @@ class BatchPick extends Equatable {
     required this.allocations,
   });
   factory BatchPick.fromJson(Map<String, dynamic> json) => BatchPick(
+    missingBatches: _rows(
+      json['missing_batches'],
+    ).map(BatchAllocation.fromJson).toList(),
     pendingUpdate: json['update_uploaded'] == true,
     preparedBy: (json['prepared_by'] ?? '').toString(),
     notFound: json['not_found'] == true,
@@ -88,6 +93,7 @@ class BatchPick extends Equatable {
       : PickOutcome.full;
   @override
   List<Object?> get props => [
+    missingBatches,
     pendingUpdate,
     id,
     itemCode,

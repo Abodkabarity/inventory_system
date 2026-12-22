@@ -668,12 +668,20 @@ class MobileOrderRemoteDataSource {
     int revision = 0,
     String? barcode,
     bool returned = false,
+    List<BatchAllocation>? missingBatches,
   }) async {
     final result = await client
         .rpc(
-          'mobile_pick_batch_claimed',
+          missingBatches == null
+              ? 'mobile_pick_batch_claimed'
+              : 'mobile_pick_batch_reported',
           params: {
             ...await _proof(branch, date, category, pickerName),
+            if (missingBatches != null)
+              'p_missing_batches': [
+                for (final batch in missingBatches)
+                  {'batch_no': batch.batchNo, 'qty': batch.qty},
+              ],
             'p_action': action,
             'p_branch': branch,
             'p_date': ymd(date),

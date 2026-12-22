@@ -42,6 +42,7 @@ abstract class MobileOrderRepository {
     int revision = 0,
     String? barcode,
     bool returned = false,
+    List<BatchAllocation>? missingBatches,
   });
   Future<Map<String, BatchPick>> loadBatchPicks({
     required String branch,

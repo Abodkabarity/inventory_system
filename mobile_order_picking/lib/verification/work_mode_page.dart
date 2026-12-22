@@ -3,11 +3,13 @@ import 'workspace_visuals.dart';
 
 class WorkModePage extends StatelessWidget {
   final VoidCallback onPrepare, onVerify, onLogout;
+  final VoidCallback? onCheckForUpdates;
   const WorkModePage({
     super.key,
     required this.onPrepare,
     required this.onVerify,
     required this.onLogout,
+    this.onCheckForUpdates,
   });
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -25,6 +27,15 @@ class WorkModePage extends StatelessWidget {
         ),
       ),
       actions: [
+        if (onCheckForUpdates != null)
+          IconButton(
+            tooltip: 'Check for updates',
+            onPressed: onCheckForUpdates,
+            icon: const Icon(
+              Icons.system_update_outlined,
+              color: workspaceNavy,
+            ),
+          ),
         IconButton(
           tooltip: 'Logout',
           onPressed: onLogout,

@@ -19,6 +19,7 @@ import 'picking_depth_surface.dart';
 import 'picking_work_cycle.dart';
 import 'picking_time_report.dart';
 import 'picking_issues_report.dart';
+import 'picking_batch_issues_report.dart';
 import 'picking_order_summary.dart';
 
 const pickingPalette = DashboardPalette(
@@ -147,6 +148,7 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
   final search = TextEditingController();
   PreparationStatus? filter;
   bool _exportingTimes = false, _exportingIssues = false;
+  bool _exportingBatches = false;
   Timer? _cycleTimer;
   bool _followCurrent = true, _reviewOpen = false;
   OrderAlert? _alert;
@@ -260,6 +262,28 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
     }
   }
 
+  Future<void> _exportBatchIssuesReport() async {
+    if (_exportingBatches) return;
+    final date = controller.date;
+    setState(() => _exportingBatches = true);
+    try {
+      final result =
+          await (controller.repository as PickingBatchIssuesReportRepository)
+              .batchIssuesReport(date);
+      if (!mounted || date != controller.date) return;
+      final rows = List<Map<String, dynamic>>.from(result['rows'] as List);
+      final bytes = buildPickingBatchIssuesReport(orderDate: date, rows: rows);
+      final saved = await savePickingExcel(bytes, 'Batch_Issues_$date.xlsx');
+      if (mounted && saved) {
+        pickingNotice(context, 'Batch issues report downloaded.');
+      }
+    } catch (e) {
+      if (mounted) pickingNotice(context, pickingError(e), error: true);
+    } finally {
+      if (mounted) setState(() => _exportingBatches = false);
+    }
+  }
+
   Widget _reportToolbar() => Container(
     key: const ValueKey('preparation-report-toolbar'),
     width: double.infinity,
@@ -282,11 +306,14 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
             kIsWeb && controller.repository is StockImportRepository;
         final wide =
             size.maxWidth >=
-                (showStock
-                    ? 1320
-                    : folders.isWeb
-                    ? 1050
-                    : 850) &&
+                ((showStock
+                        ? 1320
+                        : folders.isWeb
+                        ? 1050
+                        : 850) +
+                    (controller.repository is PickingBatchIssuesReportRepository
+                        ? 260
+                        : 0)) &&
             MediaQuery.textScalerOf(context).scale(14) <= 14;
         final searchBox = SelectionContainer.disabled(
           child: TextField(
@@ -422,6 +449,38 @@ class _PickingMonitorPageState extends State<PickingMonitorPage>
                 icon: const Icon(Icons.fact_check_outlined, size: 20),
                 label: Text(
                   _exportingIssues ? 'Exporting...' : 'Export issues report',
+                ),
+              ),
+            ),
+          if (controller.repository is PickingBatchIssuesReportRepository)
+            SelectionContainer.disabled(
+              child: OutlinedButton.icon(
+                key: const ValueKey('export-batch-issues-report'),
+                onPressed:
+                    _exportingBatches ||
+                        controller.loading ||
+                        controller.branches.isEmpty
+                    ? null
+                    : _exportBatchIssuesReport,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.black,
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xffcec3e5)),
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const Icon(Icons.inventory_2_outlined, size: 20),
+                label: Text(
+                  _exportingBatches
+                      ? 'Exporting...'
+                      : 'Export batch issues report',
                 ),
               ),
             ),

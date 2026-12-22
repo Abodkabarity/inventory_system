@@ -55,6 +55,11 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
         : '',
   );
   late BatchWorkspace data = widget.reservation;
+  late final missingBatches = {
+    for (final b
+        in widget.reservation.line?.missingBatches ?? <BatchAllocation>[])
+      b.batchNo: b,
+  };
   bool busy = false;
   bool stale = false;
   String error = '';
@@ -78,6 +83,15 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
       itemCode: widget.item.itemCode,
       revision: data.revision,
       qty: amount,
+      missingBatches:
+          {
+            'confirm_pick',
+            'amend_pick',
+            'not_found',
+            'barcode_unreadable',
+          }.contains(action)
+          ? missingBatches.values.toList()
+          : null,
       barcode: widget.scannedBarcode,
     );
   }
@@ -148,10 +162,13 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
       final matchesAttempt =
           attemptedQty == null ||
           (saved?.qty == attemptedQty &&
-              (attemptedQty == 0
-                  ? saved?.notFound == true
-                  : saved?.notFound == false &&
-                        saved?.barcodeUnreadable == widget.barcodeUnreadable));
+                  (attemptedQty == 0
+                      ? saved?.notFound == true
+                      : saved?.notFound == false &&
+                            saved?.barcodeUnreadable ==
+                                widget.barcodeUnreadable)) &&
+              (saved?.missingBatches.length == missingBatches.length &&
+                  saved!.missingBatches.every(missingBatches.values.contains));
       if (saved?.confirmed == true && matchesAttempt) {
         Navigator.pop(context, result);
         return;
@@ -391,7 +408,25 @@ class _BatchPickDialogState extends State<BatchPickDialog> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        BatchAllocationPanel(allocations: allocations),
+                        for (final batch in allocations) ...[
+                          BatchAllocationPanel(allocations: [batch]),
+                          CheckboxListTile(
+                            key: ValueKey('missing-batch-${batch.batchNo}'),
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text('Batch not found'),
+                            value: missingBatches.containsKey(batch.batchNo),
+                            onChanged: busy || stale || !(reserved || editing)
+                                ? null
+                                : (checked) => setState(() {
+                                    if (checked == true) {
+                                      missingBatches[batch.batchNo] = batch;
+                                    } else {
+                                      missingBatches.remove(batch.batchNo);
+                                    }
+                                  }),
+                          ),
+                        ],
                       ],
                       if (editing) ...[
                         const SizedBox(height: 12),

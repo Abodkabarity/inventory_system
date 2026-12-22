@@ -61,6 +61,7 @@ class FakeRepository implements MobileOrderRepository {
     int revision = 0,
     String? barcode,
     bool returned = false,
+    List<BatchAllocation>? missingBatches,
   }) async {
     actions.add(action);
     if (failAction == action) throw Exception('Connection lost');
@@ -69,6 +70,7 @@ class FakeRepository implements MobileOrderRepository {
       if (qty! < line!.qty) expect(returned, isFalse);
       line = BatchPick(
         pendingUpdate: line!.uploaded || line!.pendingUpdate,
+        missingBatches: missingBatches ?? const [],
         id: 'line',
         itemCode: itemCode,
         revision: revision + 1,
@@ -85,6 +87,7 @@ class FakeRepository implements MobileOrderRepository {
     if (action == 'confirm_pick') {
       expect(barcode, '123');
       line = BatchPick(
+        missingBatches: missingBatches ?? const [],
         id: 'line',
         itemCode: itemCode,
         revision: revision + 1,
@@ -101,6 +104,7 @@ class FakeRepository implements MobileOrderRepository {
       if (line?.allocations.isNotEmpty == true) expect(returned, isFalse);
       line = BatchPick(
         pendingUpdate: line?.uploaded == true || line?.pendingUpdate == true,
+        missingBatches: missingBatches ?? const [],
         id: 'line',
         itemCode: itemCode,
         revision: revision + 1,
@@ -174,6 +178,82 @@ Future<void> open(
 }
 
 void main() {
+  testWidgets(
+    'missing batch checkbox saves with Qty and can be cleared on edit',
+    (tester) async {
+      final repo = FakeRepository()..line = reserved();
+      Future<void> launch() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showDialog<BatchWorkspace>(
+                    context: context,
+                    builder: (_) => BatchPickDialog(
+                      item: item,
+                      workspace: MobileOrderState.initial().copyWith(
+                        selectedBranch: 'TEST',
+                        pickerName: 'Picker',
+                        selectedCategory: PickCategory.medicine,
+                      ),
+                      repository: repo,
+                      reservation: repo.view,
+                      scannedBarcode: '123',
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+      }
+
+      tester.view.physicalSize = const Size(700, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await launch();
+      final check = find.byKey(const ValueKey('missing-batch-000123'));
+      await tester.ensureVisible(check);
+      await tester.tap(check);
+      await tester.enterText(
+        find.byKey(const ValueKey('actual-picked-qty')),
+        '7',
+      );
+      await tester.tap(find.text('Confirm Qty'));
+      await tester.pumpAndSettle();
+      expect(repo.line!.qty, 7);
+      expect(repo.line!.missingBatches, const [
+        BatchAllocation(batchNo: '000123', qty: 5),
+      ]);
+      expect(repo.line!.notFound, false);
+      repo.line = BatchPick(
+        id: 'line',
+        itemCode: '001',
+        revision: 3,
+        status: 'confirmed',
+        qty: 7,
+        expectedQty: 10,
+        scannedBarcode: '123',
+        missingBatches: repo.line!.missingBatches,
+        allocations: reserved().allocations,
+      );
+      await launch();
+      expect(tester.widget<CheckboxListTile>(check).value, true);
+      await tester.ensureVisible(check);
+      await tester.tap(check);
+      await tester.tap(find.text('Update Qty'));
+      await tester.pumpAndSettle();
+      expect(repo.line!.qty, 7);
+      expect(repo.line!.missingBatches, isEmpty);
+    },
+  );
+
   testWidgets('zero budget accepts Qty zero as Not found', (tester) async {
     final repo = FakeRepository()
       ..line = const BatchPick(

@@ -11,6 +11,9 @@ class OfflineWorkspace {
   Map<String, dynamic> data;
   OfflineWorkspace(this.key, this.data);
   static Map<String, dynamic> encode(BatchPick l) => {
+    'missing_batches': [
+      for (final b in l.missingBatches) {'batch_no': b.batchNo, 'qty': b.qty},
+    ],
     'update_uploaded': l.pendingUpdate,
     'id': l.id,
     'item_code': l.itemCode,
@@ -247,8 +250,9 @@ class OfflineWorkspace {
     MobileOrderItem item,
     num? qty,
     String? barcode,
-    bool returned,
-  ) async {
+    bool returned, {
+    List<BatchAllocation>? missingBatches,
+  }) async {
     if (_busy) throw StateError('Wait for the previous save.');
     _busy = true;
     try {
@@ -285,6 +289,10 @@ class OfflineWorkspace {
           return view(
             BatchPick.fromJson({
               ...original,
+              'missing_batches': [
+                for (final b in l.missingBatches)
+                  {'batch_no': b.batchNo, 'qty': b.qty},
+              ],
               'status': 'reserved',
               'not_found': false,
               'barcode_unreadable': false,
@@ -323,7 +331,12 @@ class OfflineWorkspace {
           'Enter Qty within the downloaded batch reservation (${base.qty}).',
         );
       }
+      final issues = missingBatches ?? l.missingBatches;
+      final sameIssues =
+          issues.length == l.missingBatches.length &&
+          issues.every(l.missingBatches.contains);
       if (l.confirmed &&
+          sameIssues &&
           amount == l.qty &&
           l.notFound == (action == 'not_found') &&
           l.barcodeUnreadable == (action == 'barcode_unreadable')) {
@@ -332,6 +345,9 @@ class OfflineWorkspace {
       var remaining = amount;
       final next = encode(l)
         ..addAll({
+          'missing_batches': [
+            for (final b in issues) {'batch_no': b.batchNo, 'qty': b.qty},
+          ],
           'status': 'confirmed',
           'update_uploaded': l.uploaded || l.pendingUpdate,
           'prepared_by': l.preparedBy.isNotEmpty
@@ -372,6 +388,10 @@ class OfflineWorkspace {
               : amount > 0
               ? 'prepared'
               : action,
+          if (missingBatches != null || l.missingBatches.isNotEmpty)
+            'missing_batches': [
+              for (final b in issues) {'batch_no': b.batchNo, 'qty': b.qty},
+            ],
           'returned': returned,
           if (l.uploaded ||
               ((data['dirty'] as Map?)?[item.itemCode]

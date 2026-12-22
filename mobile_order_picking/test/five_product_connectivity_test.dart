@@ -25,6 +25,7 @@ class FiveRepo extends FakeRepository {
     int revision = 0,
     String? barcode,
     bool returned = false,
+    List<BatchAllocation>? missingBatches,
   }) async {
     actions.add('$itemCode:$action');
     if (!online) throw Exception('Connection lost');
