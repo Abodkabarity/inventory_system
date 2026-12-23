@@ -1,3 +1,4 @@
+import 'finish_sections_dialog.dart';
 import 'disconnect_device_button.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -1200,6 +1201,7 @@ class _BranchCard extends StatelessWidget {
                         section: s,
                         asOf: controller.lastSync ?? DateTime.now(),
                         finished: branch.finished,
+                        exportFinished: branch.scopeFinished(s.category),
                         disconnect: DisconnectDeviceButton(
                           branch: branch.branch,
                           section: s,
@@ -1290,8 +1292,34 @@ class FinishBranchButton extends StatefulWidget {
 
 class _FinishBranchButtonState extends State<FinishBranchButton> {
   bool busy = false;
+  bool get scoped =>
+      widget.controller.repository is ExportSectionFinishRepository;
+  bool get available => scoped
+      ? widget.branch.completed ||
+            widget.branch.exportScopes.values.any((v) => v)
+      : widget.branch.completed;
   Future<void> finish() async {
-    if (busy || !widget.branch.completed || widget.branch.finished) return;
+    if (busy || !available || widget.branch.finished) return;
+    if (scoped) {
+      setState(() => busy = true);
+      try {
+        final changed = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => FinishSectionsDialog(
+            branch: widget.branch,
+            controller: widget.controller,
+            orderDate: widget.controller.date,
+          ),
+        );
+        if (changed == true && mounted) {
+          pickingNotice(context, 'Selected sections marked Finished.');
+        }
+      } finally {
+        if (mounted) setState(() => busy = false);
+      }
+      return;
+    }
     final date = widget.controller.date;
     setState(() => busy = true);
     try {
@@ -1338,38 +1366,65 @@ class _FinishBranchButtonState extends State<FinishBranchButton> {
   Widget build(BuildContext context) => Tooltip(
     message: widget.branch.finished
         ? 'Completed & Exported'
-        : widget.branch.completed
-        ? 'Finish this branch after exporting its Excel files'
+        : available
+        ? 'Confirm the sections you have uploaded to ERP'
         : 'Complete preparation, scanning and Store review first',
     child: OutlinedButton.icon(
       key: ValueKey('finish-branch:${widget.branch.branch}'),
       onPressed:
           busy ||
               widget.controller.loading ||
-              !widget.branch.completed ||
+              !available ||
               widget.branch.finished
           ? null
           : finish,
       style: OutlinedButton.styleFrom(
-        foregroundColor: const Color(0xff60798c),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        minimumSize: const Size(0, 30),
+        foregroundColor: Colors.white,
+        backgroundColor: const Color(0xff29455d),
+        disabledForegroundColor: const Color(0xff697b8c),
+        disabledBackgroundColor: const Color(0xffeef2f6),
+        side: BorderSide(
+          color: available && !widget.branch.finished
+              ? const Color(0xff29455d)
+              : const Color(0xffd8e1ea),
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(0, 36),
         textStyle: const TextStyle(
           fontFamily: 'Roboto',
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w800,
+          height: 1.2,
         ),
       ),
       icon: Icon(
-        widget.branch.finished ? Icons.task_alt : Icons.done_all,
-        size: 15,
+        widget.branch.finished
+            ? Icons.task_alt_rounded
+            : available
+            ? Icons.done_all_rounded
+            : Icons.lock_outline_rounded,
+        size: 17,
       ),
-      label: Text(
-        busy
-            ? 'Finishing...'
-            : widget.branch.finished
-            ? 'Finished'
-            : 'Finish branch',
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.branch.finished
+                ? 'Finished'
+                : widget.branch.partiallyExported
+                ? 'Partially exported'
+                : 'Finish branch',
+          ),
+          if (scoped && !widget.branch.finished) ...[
+            const SizedBox(width: 5),
+            AnimatedRotation(
+              turns: busy ? .5 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: const Icon(Icons.keyboard_arrow_down_rounded, size: 17),
+            ),
+          ],
+        ],
       ),
     ),
   );
@@ -1380,11 +1435,13 @@ class _SectionTile extends StatelessWidget {
   final DateTime asOf;
   final Widget disconnect;
   final bool finished;
+  final bool exportFinished;
   const _SectionTile({
     required this.section,
     required this.asOf,
     required this.disconnect,
     this.finished = false,
+    this.exportFinished = false,
   });
   @override
   Widget build(BuildContext context) {
@@ -1438,6 +1495,18 @@ class _SectionTile extends StatelessWidget {
                   ),
                 ),
               ),
+              if (exportFinished)
+                const Padding(
+                  padding: EdgeInsets.only(left: 4),
+                  child: Text(
+                    'Finished',
+                    style: TextStyle(
+                      color: Color(0xff60798c),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1782,7 +1851,7 @@ class _BranchExportButtonState extends State<BranchExportButton> {
       final saved = await folders.save(
         destination,
         bytes,
-        '$name ${category == 'Both' ? 'Medicine and General' : category} $fileDate${excluded.isEmpty ? '' : ' Partial'}.xlsx',
+        '$name ${category == 'Both' ? 'Medicine and General and Fridge' : category} $fileDate${excluded.isEmpty ? '' : ' Partial'}.xlsx',
       );
       if (mounted && saved != null) {
         pickingNotice(
@@ -1809,12 +1878,14 @@ class _BranchExportButtonState extends State<BranchExportButton> {
         enabled: !busy && folders.ready && !folders.busy,
         tooltip: 'Export verified sections after Store review',
         onSelected: export,
-        itemBuilder: (_) => ['Medicine', 'General', 'Both']
+        itemBuilder: (_) => ['Medicine', 'General', 'Both', 'Fridge']
             .map(
               (s) => PopupMenuItem(
                 value: s,
                 enabled: widget.branch.canExport(s),
-                child: Text(s == 'Both' ? 'Medicine + General (one file)' : s),
+                child: Text(
+                  s == 'Both' ? 'Medicine + General + Fridge (one file)' : s,
+                ),
               ),
             )
             .toList(),

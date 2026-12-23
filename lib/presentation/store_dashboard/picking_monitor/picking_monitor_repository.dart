@@ -1,3 +1,4 @@
+import 'export_section_finish.dart';
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +8,18 @@ import 'transfer_export_row.dart';
 import 'correction_attempt.dart';
 import 'correction_recovery_store.dart';
 import 'verification_review.dart';
+
+abstract interface class ExportSectionFinishRepository {
+  Future<List<ExportSectionFinish>> finishSectionsState(
+    String branch,
+    String date,
+  );
+  Future<void> finishSections(
+    String branch,
+    String date,
+    List<ExportSectionFinish> sections,
+  );
+}
 
 abstract class BranchFinishRepository {
   Future<void> finishBranch(String branch, String date);
@@ -75,6 +88,7 @@ class SupabasePickingMonitorRepository
         PickingIssuesReportRepository,
         PickingBatchIssuesReportRepository,
         BranchFinishRepository,
+        ExportSectionFinishRepository,
         PartialTransferExportRepository {
   @override
   Future<Map<String, dynamic>> stockRequest(Map<String, dynamic> params) async {
@@ -106,6 +120,56 @@ class SupabasePickingMonitorRepository
       throw const FormatException('Report scope changed.');
     }
     return data;
+  }
+
+  @override
+  Future<List<ExportSectionFinish>> finishSectionsState(
+    String branch,
+    String date,
+  ) async {
+    final response = Map<String, dynamic>.from(
+      await _rpc('store_pick_finish_sections_state', {
+            'p_branch': branch,
+            'p_date': date,
+          })
+          as Map,
+    );
+    if (response['branch'] != branch || response['movement_date'] != date) {
+      throw const FormatException(
+        'Section scope changed. Refresh and try again.',
+      );
+    }
+    return (response['sections'] as List)
+        .map(
+          (x) =>
+              ExportSectionFinish.fromJson(Map<String, dynamic>.from(x as Map)),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> finishSections(
+    String branch,
+    String date,
+    List<ExportSectionFinish> sections,
+  ) async {
+    final summary =
+        sections.isNotEmpty &&
+        sections.every((s) => s.signature.startsWith('summary:'));
+    if (summary &&
+        sections.any((s) => s.signature != sections.first.signature)) {
+      throw const FormatException(
+        'Section details changed. Reload sections and try again.',
+      );
+    }
+    await _rpc('store_pick_finish_sections', {
+      'p_branch': branch,
+      'p_date': date,
+      'p_sections': sections.map((s) => s.scope).toList(),
+      'p_expected': summary
+          ? {'_summary': sections.first.signature.substring(8)}
+          : {for (final s in sections) s.scope: s.signature},
+    });
   }
 
   @override
@@ -196,7 +260,7 @@ class SupabasePickingMonitorRepository
 
   @override
   Future<MonitorSnapshot> load(String date) async {
-    final j = await _rpc('store_pick_monitor', {'p_date': date});
+    final j = await _rpc('store_pick_monitor_export_scopes', {'p_date': date});
     final rows = List<Map<String, dynamic>>.from(j['branches'] as List);
     StoreBranchIdentityRegistry.groups.value = Map.unmodifiable({
       ...StoreBranchIdentityRegistry.groups.value,
@@ -245,7 +309,7 @@ class SupabasePickingMonitorRepository
     String date,
     String category,
   ) async {
-    final j = await _rpc('store_pick_transfer_export', {
+    final j = await _rpc('store_pick_transfer_export_scoped', {
       'p_branch': branch,
       'p_date': date,
       'p_category': category,
@@ -268,7 +332,7 @@ class SupabasePickingMonitorRepository
     List<String> excluded,
   ) async {
     final codes = excluded.toSet().toList()..sort();
-    final j = await _rpc('store_pick_transfer_export_excluding', {
+    final j = await _rpc('store_pick_transfer_export_excluding_scoped', {
       'p_branch': branch,
       'p_date': date,
       'p_category': category,

@@ -1,3 +1,4 @@
+import 'export_section_finish.dart';
 import '../../../core/utils/store_branch_identity_registry.dart';
 
 enum PreparationStatus {
@@ -173,7 +174,15 @@ class MonitorBranch {
   final String branch;
   final List<MonitorSection> sections;
   final DateTime? finishedAt;
-  const MonitorBranch(this.branch, this.sections, {this.finishedAt});
+  final Map<String, bool> exportScopes;
+  final List<ExportSectionFinish> finishSections;
+  const MonitorBranch(
+    this.branch,
+    this.sections, {
+    this.finishedAt,
+    this.exportScopes = const {},
+    this.finishSections = const [],
+  });
   bool get completed =>
       required > 0 && nonempty.every((s) => s.verificationExportAllowed);
   bool get finished => completed && finishedAt != null;
@@ -185,6 +194,13 @@ class MonitorBranch {
         )
         .toList(),
     finishedAt: DateTime.tryParse('${j['finished_at']}'),
+    exportScopes: Map<String, bool>.from(j['export_scopes'] as Map? ?? {}),
+    finishSections: (j['finish_sections'] as List? ?? [])
+        .map(
+          (x) =>
+              ExportSectionFinish.fromJson(Map<String, dynamic>.from(x as Map)),
+        )
+        .toList(),
   );
   String get displayName => StoreBranchIdentityRegistry.displayName(branch);
   Iterable<MonitorSection> get nonempty =>
@@ -222,11 +238,20 @@ class MonitorBranch {
       : sections.any((s) => s.started)
       ? PreparationStatus.openedOnly
       : PreparationStatus.notStarted;
-  bool canExport(String category) => category == 'Both'
-      ? required > 0 && nonempty.every((s) => s.verificationExportAllowed)
-      : sections.any(
-          (s) => s.category == category && s.verificationExportAllowed,
-        );
+  bool scopeFinished(String scope) =>
+      finished || finishSections.any((s) => s.scope == scope && s.finished);
+  bool get partiallyExported =>
+      !finished && finishSections.any((s) => s.finished);
+
+  bool canExport(String category) {
+    if (exportScopes.containsKey(category)) return exportScopes[category]!;
+    return category == 'Both'
+        ? required > 0 && nonempty.every((s) => s.verificationExportAllowed)
+        : sections.any(
+            (s) => s.category == category && s.verificationExportAllowed,
+          );
+  }
+
   String get signature =>
       sections.map((s) => '${s.category}:${s.revision}').join('|');
 }

@@ -1,3 +1,4 @@
+import 'export_section_finish.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -140,6 +141,41 @@ class PickingMonitorController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  Future<List<ExportSectionFinish>> finishSectionsState(
+    String branch,
+    String selectedDate,
+  ) async {
+    if (disposed ||
+        date != selectedDate ||
+        repository is! ExportSectionFinishRepository) {
+      throw StateError('Reopen the branch for the selected order date.');
+    }
+    final sections = await (repository as ExportSectionFinishRepository)
+        .finishSectionsState(branch, selectedDate);
+    if (disposed || date != selectedDate) {
+      throw StateError('Order date changed. Reopen the branch.');
+    }
+    return sections;
+  }
+
+  Future<void> finishSections(
+    String branch,
+    String selectedDate,
+    List<ExportSectionFinish> sections,
+  ) async {
+    if (disposed ||
+        date != selectedDate ||
+        repository is! ExportSectionFinishRepository) {
+      throw StateError('Reopen the branch for the selected order date.');
+    }
+    await (repository as ExportSectionFinishRepository).finishSections(
+      branch,
+      selectedDate,
+      sections,
+    );
+    if (!disposed && date == selectedDate) await refresh();
   }
 
   Future<void> finishBranch(String branch) async {
