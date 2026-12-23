@@ -18,5 +18,6 @@ Future<String> verifyStoredReleaseApk(String config, String url) async =>
 
 Widget releaseApkDropZone(
   bool enabled,
-  void Function(String, Uint8List?, String?) onDrop,
-) => const SizedBox.shrink();
+  void Function(String, Uint8List?, String?) onDrop, {
+  required Widget child,
+}) => child;

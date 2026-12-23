@@ -190,13 +190,16 @@ class _ReleasePanel extends StatelessWidget {
 
 class _ApplicationBanner extends StatelessWidget {
   const _ApplicationBanner({
-    super.key,
+    required this.pending,
+    required this.unavailable,
     required this.name,
     required this.version,
     required this.compact,
   });
   final String name;
   final String? version;
+  final bool pending;
+  final bool unavailable;
   final bool compact;
   @override
   Widget build(BuildContext context) => Container(
@@ -293,7 +296,11 @@ class _ApplicationBanner extends StatelessWidget {
                               ],
                             ),
                           Text(
-                            version == null
+                            pending
+                                ? 'Loading releases…'
+                                : unavailable
+                                ? 'Version unavailable'
+                                : version == null
                                 ? 'No release published'
                                 : 'Current version  $version',
                             style: const TextStyle(

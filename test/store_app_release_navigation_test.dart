@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -13,12 +14,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _unauthorized = '10000000-0000-4000-8000-000000000002';
 
-SupabaseClient _client(List<String> calls) => SupabaseClient(
+SupabaseClient _client(
+  List<String> calls, {
+  Future<void> Function(Uri)? beforeResponse,
+}) => SupabaseClient(
   'https://store-updates.example.test',
   'local-test-key',
   authOptions: const AuthClientOptions(autoRefreshToken: false),
   httpClient: MockClient((request) async {
     calls.add(request.url.path);
+    await beforeResponse?.call(request.url);
     final Object body;
     if (request.url.path.endsWith('/can_manage_store_app_updates')) {
       body = true;
@@ -205,7 +210,22 @@ void main() {
     'application selection reloads only that app and keeps the shared dashboard',
     (tester) async {
       final calls = <String>[];
-      final client = (await tester.runAsync(() async => _client(calls)))!;
+      final slowInitial = Completer<void>();
+      final slowSecond = Completer<void>();
+      final client = (await tester.runAsync(
+        () async => _client(
+          calls,
+          beforeResponse: (url) async {
+            if (url.path.endsWith('/can_manage_store_app_updates')) {
+              await slowInitial.future;
+            }
+            if (url.queryParameters['application_id'] ==
+                'eq.com.example.second') {
+              await slowSecond.future;
+            }
+          },
+        ),
+      ))!;
       addTearDown(() => tester.runAsync(client.dispose));
       await _identity(client, storeReleaseAdministrator);
       await tester.binding.setSurfaceSize(const Size(1380, 1100));
@@ -215,6 +235,12 @@ void main() {
           home: Scaffold(body: StoreAppReleasePage(client: client)),
         ),
       );
+      await tester.pump();
+      final title = find.text('App updates');
+      final initialTop = tester.getTopLeft(title).dy;
+      expect(initialTop, lessThan(80));
+      expect(find.byTooltip('Choose application'), findsOneWidget);
+      slowInitial.complete();
       await tester.pumpAndSettle();
       expect(find.text('Version 1.0.16'), findsOneWidget);
       expect(find.text('Refresh'), findsNothing);
@@ -230,8 +256,33 @@ void main() {
       await tester.tap(
         find.widgetWithText(CheckedPopupMenuItem<String>, 'Second application'),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.getTopLeft(title).dy, initialTop);
+      expect(find.text('Publish an update'), findsOneWidget);
+      expect(find.text('Version 1.0.16'), findsNothing);
+      await tester.tap(find.byTooltip('Choose application'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Store Picking'),
+      );
+      await tester.pumpAndSettle();
+      slowSecond.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Version 1.0.16'), findsOneWidget);
+      await tester.tap(find.byTooltip('Choose application'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Second application'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Version 2.0.1'), findsOneWidget);
+      expect(calls.where((p) => p.endsWith('/app_versions')), hasLength(4));
+      expect(
+        calls.where((p) => p.endsWith('/app_update_applications')),
+        hasLength(1),
+      );
       final requiredOption = find.ancestor(
         of: find.text('Required'),
         matching: find.byType(Semantics),

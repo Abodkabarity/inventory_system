@@ -97,21 +97,19 @@ test('checks exact signed download origin, path, size and digest', async () => {
 
 test('drop zone accepts one APK and rejects wrong, multiple, empty and disabled drops', async () => {
   function zone(enabled) {
-    const element = Object.assign(new EventTarget(), {style: {}, setAttribute() {}});
+    const ownerDocument = new EventTarget();
+    const element = {style: {}, ownerDocument, setAttribute() {},
+      getBoundingClientRect: () => ({left: 10, top: 20, width: 720, height: 250, right: 730, bottom: 270})};
     const delivered = [];
-    let pending;
-    const addListener = element.addEventListener.bind(element);
-    element.addEventListener = (name, listener) => addListener(name, evt => { pending = listener(evt); });
-    storeApkRelease.bindDropZone(element, enabled, (...args) => delivered.push(args));
+    const binding = storeApkRelease.bindDropZone(element, enabled, (...args) => delivered.push(args));
     return {
-      element, delivered,
-      dispatch: async (type, files) => {
+      binding, delivered,
+      dispatch: async (type, files, x = 40, y = 50, intercepted = true) => {
         const dataTransfer = {files, types: ['Files'], dropEffect: 'none'};
-        const evt = new Event(type, {cancelable: true});
-        Object.defineProperty(evt, 'dataTransfer', {value: dataTransfer});
-        element.dispatchEvent(evt);
-        await pending;
-        assert.equal(evt.defaultPrevented, true);
+        const evt = Object.assign(new Event(type, {cancelable: true}), {clientX: x, clientY: y, dataTransfer});
+        ownerDocument.dispatchEvent(evt);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(evt.defaultPrevented, intercepted);
         return dataTransfer;
       },
     };
@@ -130,6 +128,20 @@ test('drop zone accepts one APK and rejects wrong, multiple, empty and disabled 
     ['', null, 'Choose an APK under 200 MB.'],
     ['Store-Picking.APK', new Uint8Array([1, 2, 3]), null],
   ]);
+  for (const [x, y] of [[11, 21], [370, 240], [729, 269]]) {
+    await active.dispatch('drop', [apk], x, y);
+  }
+  assert.equal(active.delivered.length, 7);
+  await active.dispatch('drop', [apk], 731, 21, false);
+  let complete;
+  await active.dispatch('drop', [{name: 'slow.apk', size: 3, arrayBuffer: () => new Promise(resolve => {complete = resolve;})}]);
+  active.binding.setEnabled(false);
+  active.binding.setEnabled(true);
+  complete(new ArrayBuffer(3));
+  await new Promise(resolve => setImmediate(resolve));
+  active.binding.dispose();
+  await active.dispatch('drop', [apk], 40, 50, false);
+  assert.equal(active.delivered.length, 7);
   const disabled = zone(false);
   assert.equal((await disabled.dispatch('dragover', [apk])).dropEffect, 'none');
   await disabled.dispatch('drop', [apk]);

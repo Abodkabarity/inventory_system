@@ -289,34 +289,49 @@
   }
   function bindDropZone(element, enabled, deliver) {
     const style = element.style;
+    // The transparent platform view marks the full Flutter panel bounds. Native
+    // drag events are delegated from the document so Flutter text/buttons remain
+    // normal pointer targets, including the Browse files button.
     Object.assign(style, {
-      width: '100%', height: '100%', display: 'grid', placeItems: 'center',
-      boxSizing: 'border-box', border: '1px dashed #7ba1b7', borderRadius: '12px',
-      background: '#f8fbfd', color: '#39566f',
-      textAlign: 'center', font: '600 14px system-ui, sans-serif', padding: '8px',
-      transition: 'background-color 150ms, border-color 150ms',
-      opacity: enabled ? '1' : '.55',
+      width: '100%', height: '100%', boxSizing: 'border-box',
+      pointerEvents: 'none', borderRadius: '14px', backgroundColor: 'transparent',
+      transition: 'background-color 150ms, box-shadow 150ms',
     });
-    element.textContent = 'Drop APK here';
+    element.textContent = '';
     element.setAttribute('aria-hidden', 'true');
-    let reading = false;
+    const target = element.ownerDocument || element;
+    let available = Boolean(enabled), reading = false, disposed = false, generation = 0;
     const highlight = active => {
-      style.backgroundColor = active ? '#dcedf8' : '#f8fbfd';
-      style.borderColor = active ? '#08688b' : '#7ba1b7';
+      style.backgroundColor = active ? 'rgba(0,159,208,.10)' : 'transparent';
+      style.boxShadow = active ? 'inset 0 0 0 2px #009fd0' : 'none';
     };
-    element.addEventListener('dragover', event => {
-      const transfer = event.dataTransfer;
-      if (!transfer || !Array.from(transfer.types).includes('Files')) return;
+    const inside = event => {
+      if (disposed || element.isConnected === false) return false;
+      const bounds = element.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 &&
+        Number.isFinite(event.clientX) && Number.isFinite(event.clientY) &&
+        event.clientX >= bounds.left && event.clientX < bounds.right &&
+        event.clientY >= bounds.top && event.clientY < bounds.bottom;
+    };
+    const fileDrag = event => event.dataTransfer &&
+      (Array.from(event.dataTransfer.types || []).includes('Files') ||
+        (event.type === 'drop' && event.dataTransfer.files?.length));
+    const over = event => {
+      if (!fileDrag(event)) return;
+      const hit = inside(event);
+      highlight(hit && available && !reading);
+      if (!hit) return;
       event.preventDefault();
-      transfer.dropEffect = enabled && !reading ? 'copy' : 'none';
-      highlight(enabled && !reading);
-    });
-    element.addEventListener('dragleave', () => highlight(false));
-    element.addEventListener('drop', async event => {
+      event.dataTransfer.dropEffect = available && !reading ? 'copy' : 'none';
+    };
+    const leave = event => { if (!inside(event)) highlight(false); };
+    const drop = async event => {
+      if (!fileDrag(event) || !inside(event)) return;
       event.preventDefault();
+      event.stopPropagation();
       highlight(false);
-      if (!enabled || reading) return;
-      const files = event.dataTransfer?.files;
+      if (!available || reading) return;
+      const files = event.dataTransfer.files;
       if (!files || files.length !== 1) {
         deliver('', null, 'Drop one APK file at a time.');
         return;
@@ -331,12 +346,31 @@
         return;
       }
       reading = true;
-      let bytes;
+      const ownGeneration = generation;
+      let bytes, error;
       try { bytes = new Uint8Array(await file.arrayBuffer()); }
-      catch (_) { deliver('', null, 'Could not read the APK. Try again.'); }
+      catch (_) { error = 'Could not read the APK. Try again.'; }
       finally { reading = false; }
-      if (bytes) deliver(file.name, bytes, null);
-    });
+      if (disposed || !available || generation !== ownGeneration) return;
+      if (error) deliver('', null, error);
+      else deliver(file.name, bytes, null);
+    };
+    const reset = () => highlight(false);
+    for (const [name, handler] of [['dragover', over], ['dragleave', leave],
+      ['drop', drop], ['dragend', reset]]) target.addEventListener(name, handler, true);
+    return {
+      setEnabled(value) {
+        if (available !== Boolean(value)) generation++;
+        available = Boolean(value);
+        if (!available) highlight(false);
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true; generation++; highlight(false);
+        for (const [name, handler] of [['dragover', over], ['dragleave', leave],
+          ['drop', drop], ['dragend', reset]]) target.removeEventListener(name, handler, true);
+      },
+    };
   }
   const safe = fn => async (...args) => {
     try { return JSON.stringify({ok: true, value: await fn(...args)}); }
