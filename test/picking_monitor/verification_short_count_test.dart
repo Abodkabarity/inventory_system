@@ -6,6 +6,14 @@ import 'package:picking_verification/workspace_visuals.dart';
 import 'package:daily_order/presentation/store_dashboard/picking_monitor/store_verification_page.dart';
 import 'store_verification_page_test.dart' show DesktopVerificationGateway;
 
+class PartiallyUploadedDesktopGateway extends DesktopVerificationGateway {
+  @override
+  Map<String, dynamic> get comparison => {
+    ...super.comparison,
+    'prepared_counts': {'P1': 100},
+  };
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('short warning remains usable on narrow enlarged-text screens', (
@@ -115,6 +123,48 @@ void main() {
       expect(g.calls.length, calls);
       expect(t.widget<TextField>(barcode).controller!.text, '0001');
       expect(t.widget<TextField>(qty).controller!.text, '1');
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'web immediately warns on 3 against uploaded 100 while section is still in progress',
+    (t) async {
+      t.view.physicalSize = const Size(1280, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final g = PartiallyUploadedDesktopGateway()
+        ..preparationComplete = false
+        ..countLimit = 100;
+      final setup = VerificationController(g, '2026-12-10');
+      await setup.start();
+      await setup.acquire('HRT Center', 'General', '1025');
+      setup.dispose();
+      final c = VerificationController(g, '2026-12-10');
+      await t.pumpWidget(
+        MaterialApp(home: StoreVerificationPage(controller: c)),
+      );
+      await t.pumpAndSettle();
+      final barcode = find.widgetWithText(TextField, 'Barcode');
+      final qty = find.widgetWithText(TextField, 'Counted Qty to add');
+      final before = g.calls.length;
+      await t.enterText(barcode, '0001');
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+      await t.enterText(qty, '3');
+      await t.pump();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.text('Please check the quantity'), findsOneWidget);
+      expect(find.text('Your counted total: 3 BOX'), findsOneWidget);
+      expect(find.text('Confirm'), findsNothing);
+      expect(c.counts, isEmpty);
+      await t.tap(find.text('Review again'));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(qty).controller!.text, '3');
+      expect(t.widget<TextField>(barcode).controller!.text, '0001');
+      expect(c.preparationComplete, false);
+      expect(g.calls.length, before);
       await t.pumpWidget(const SizedBox());
     },
   );

@@ -133,6 +133,9 @@ class VerificationController extends ChangeNotifier {
   bool _savingCount = false;
   bool? _preparationComplete;
   String? _preparationVersion;
+  // Fence delayed metadata replies, including readiness-only changes where the
+  // preparation-line version is unchanged (for example an offline-claim release).
+  int _preparationEpoch = 0;
   Future<void>? _comparisonTask;
   Future<void>? _aligning;
   bool _foreground = true;
@@ -208,6 +211,8 @@ class VerificationController extends ChangeNotifier {
     if (saved != null) {
       workspace = Map<String, dynamic>.from(jsonDecode(saved) as Map);
       _preparationComplete = workspace?['preparation_complete'] as bool?;
+      _preparationVersion = workspace?['preparation_version'] as String?;
+      _preparationEpoch++;
       _buildIndex();
     }
     await _alignCycle();
@@ -287,6 +292,7 @@ class VerificationController extends ChangeNotifier {
     if (next == null || workspace?['claim_id'] != next['claim_id']) {
       _preparationComplete = next?['preparation_complete'] as bool?;
       _preparationVersion = next?['preparation_version'] as String?;
+      _preparationEpoch++;
     }
     workspace = next;
     _buildIndex();
@@ -332,6 +338,8 @@ class VerificationController extends ChangeNotifier {
     _reading = true;
     try {
       await _alignCycle();
+      final metadataEpoch = _preparationEpoch;
+      final metadataClaim = claim;
       final data = Map<String, dynamic>.from(
         await gateway.rpc('mobile_verify_directory', {'p_date': date}) as Map,
       );
@@ -361,10 +369,18 @@ class VerificationController extends ChangeNotifier {
         final own = sections
             .where((s) => s['category'] == workspace!['category'])
             .firstOrNull;
-        if (own != null && own['preparation_complete'] is bool) {
+        if (own != null &&
+            own['preparation_complete'] is bool &&
+            claim == metadataClaim &&
+            _preparationEpoch == metadataEpoch) {
           _preparationComplete = own['preparation_complete'] as bool;
           _preparationVersion = own['preparation_version'] as String?;
-          if (preparationComplete && !_hasPreparedReference && !_savingCount) {
+          _preparationEpoch++;
+          if (!_savingCount &&
+              ((preparationComplete && !_hasPreparedReference) ||
+                  (_preparationVersion != null &&
+                      workspace?['preparation_version'] !=
+                          _preparationVersion))) {
             await _refreshComparison();
           }
         }
@@ -421,8 +437,16 @@ class VerificationController extends ChangeNotifier {
           as Map,
     );
     await _save(j);
+    // A resumed claim can keep its id while preparation has finished. Persisting
+    // the response alone must not leave the in-memory early-counting flag false.
+    if (workspace != null && claim == j['claim_id']) {
+      _preparationComplete = j['preparation_complete'] as bool?;
+      _preparationVersion = j['preparation_version'] as String?;
+      _preparationEpoch++;
+    }
     fenced = false;
     connected = true;
+    changed();
   }
 
   Future<void> abandonUnclaimed() async {
@@ -456,12 +480,15 @@ class VerificationController extends ChangeNotifier {
     _heartbeating = true;
     try {
       final originalClaim = claim;
+      final metadataEpoch = _preparationEpoch;
       final response = await gateway.rpc('mobile_verify', _params('heartbeat'));
       if (claim == originalClaim &&
+          _preparationEpoch == metadataEpoch &&
           response is Map &&
           response['preparation_complete'] is bool) {
         _preparationComplete = response['preparation_complete'] as bool;
         _preparationVersion = response['preparation_version'] as String?;
+        _preparationEpoch++;
         if (!_savingCount && response.containsKey('prepared_counts')) {
           await _refreshComparison(response: response);
         }
@@ -520,8 +547,10 @@ class VerificationController extends ChangeNotifier {
           total > 10000000) {
         throw const VerificationCountError();
       }
-      if (reviewShort != null && preparationComplete) {
-        if (!_hasPreparedReference) {
+      if (reviewShort != null) {
+        if ((preparationComplete && !_hasPreparedReference) ||
+            (_preparationVersion != null &&
+                workspace?['preparation_version'] != _preparationVersion)) {
           await _refreshComparison(duringSave: true);
         }
         if (claim != originalClaim || fenced || uncertain) {
@@ -533,13 +562,14 @@ class VerificationController extends ChangeNotifier {
           );
         }
         final prepared = (workspace?['prepared_counts'] as Map?)?[product.code];
-        if (preparationComplete && (prepared is! num || !prepared.isFinite)) {
+        if ((preparationComplete && prepared == null) ||
+            (prepared != null && (prepared is! num || !prepared.isFinite))) {
           throw const VerificationCountError();
         }
-        if (preparationComplete && total != prepared) {
+        if (prepared is num && total != prepared) {
           // There is no confirmation bypass, for either a lower or higher total.
           await reviewShort(
-            VerificationShortCount(expected: prepared as num, total: total),
+            VerificationShortCount(expected: prepared, total: total),
           );
           _requireCurrentCycle();
           if (_disposed ||
@@ -585,6 +615,7 @@ class VerificationController extends ChangeNotifier {
     }
     final originalClaim = claim;
     final originalVersion = _preparationVersion;
+    final originalEpoch = _preparationEpoch;
     final task = () async {
       final result =
           response ?? await gateway.rpc('mobile_verify', _params('limits'));
@@ -596,7 +627,7 @@ class VerificationController extends ChangeNotifier {
           fenced) {
         return;
       }
-      if (result is! Map) return;
+      if (result is! Map || _preparationEpoch != originalEpoch) return;
       if (_preparationVersion != originalVersion &&
           result['preparation_version'] != _preparationVersion) {
         return;
@@ -615,6 +646,7 @@ class VerificationController extends ChangeNotifier {
           result['preparation_complete'] as bool? ?? _preparationComplete;
       _preparationVersion =
           result['preparation_version'] as String? ?? _preparationVersion;
+      _preparationEpoch++;
     }();
     _comparisonTask = task;
     try {
@@ -636,6 +668,7 @@ class VerificationController extends ChangeNotifier {
     // Upgrade an old downloaded session once online, without reclaiming it or
     // replacing unsynced counts. Subsequent scans, including offline, are local.
     final originalClaim = claim;
+    final metadataEpoch = _preparationEpoch;
     try {
       final response = await gateway.rpc('mobile_verify', _params('limits'));
       if (claim != originalClaim || fenced || uncertain || workspace == null) {
@@ -644,6 +677,12 @@ class VerificationController extends ChangeNotifier {
       if (response is! Map || response['count_limits'] is! Map) {
         throw const VerificationCountError(
           'Connect and reopen this section to validate counted quantities.',
+        );
+      }
+      if (_preparationEpoch != metadataEpoch) {
+        if (workspace?['count_limits'] is Map) return;
+        throw const VerificationCountError(
+          'Preparation changed. Please check and save again.',
         );
       }
       await _refreshComparison(response: response, duringSave: true);
@@ -791,6 +830,7 @@ class VerificationController extends ChangeNotifier {
           }
         }
         _preparationComplete = false;
+        _preparationEpoch++;
       }
       if (workspace?['claim_pending'] == true &&
           ['PT409', '42501', '22023'].contains(e.code)) {

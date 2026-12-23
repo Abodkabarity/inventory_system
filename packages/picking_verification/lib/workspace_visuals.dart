@@ -36,8 +36,10 @@ Future<bool> showVerificationShortCount(
                 const SizedBox(height: 16),
                 Text('Your counted total: ${qty(total)} BOX'),
                 const SizedBox(height: 16),
-                const Text(
-                  'This quantity does not match the prepared quantity. Please check the product and count again.',
+                Text(
+                  total < expected
+                      ? 'This quantity is less than the prepared quantity. Please check the product and count again.'
+                      : 'This quantity is more than the prepared quantity. Please check the product and count again.',
                 ),
               ],
             ),
