@@ -55,7 +55,7 @@ async function build(fixture, totalRows = fixture.rows.length) {
   await book.xlsx.load(bytes);
   const sheet = book.worksheets[0];
   assert.equal(sheet.rowCount, 3);
-  assert.equal(sheet.getCell('A2').value, '71 Al Ain');
+  assert.equal(sheet.getCell('A2').value, 'Al Ain');
   assert.equal(sheet.getCell('A3').value, 'City');
   assert.equal(sheet.getCell('B2').value, '00123');
   assert.equal(sheet.getCell('C2').value, '=literal');

@@ -52,7 +52,7 @@ void main() {
         'text',
       ]);
       final values = report.values.toList();
-      expect(values.first[2], '71 Zakher Branch');
+      expect(values.first[2], 'Zakher Branch');
       expect(values.last[2], 'CITY');
       expect(values.first[3], '2025-01-01T00:00:00.000Z');
       expect(values.first[5], 25);

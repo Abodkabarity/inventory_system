@@ -1,7 +1,7 @@
 import '../../domain/entities/online_overview.dart';
 import 'store_branch_identity_registry.dart';
 
-/// Decorate branch cells before passing these rows to the browser worker.
+/// Keep original branch identities in rows passed to the Excel worker.
 List<Map<String, dynamic>> onlineOverviewExportRows(
   List<OnlineOverviewRow> rows, {
   required OnlineOverviewSnapshot snapshot,
@@ -18,13 +18,13 @@ List<Map<String, dynamic>> onlineOverviewExportRows(
       'purchase_status': row.purchaseStatus,
       'sales_orientation': row.item.data['sales_orientation'],
       'branch_name': row.branchNames.length == 1
-          ? StoreBranchIdentityRegistry.exportValue(
+          ? StoreBranchIdentityRegistry.excelValue(
               'branch_name',
               row.branchNames.single,
             )
           : 'All online branches',
       'online_branches': row.branchNames
-          .map(StoreBranchIdentityRegistry.displayName)
+          .map(StoreBranchIdentityRegistry.excelName)
           .join(' / '),
       'sales_scope': scope.label,
       'sales_2025': row.sales25,
@@ -79,7 +79,7 @@ List<Map<String, dynamic>> onlineOverviewExportRows(
           : null,
       'suggested_online_branches': row.hasSalesForecast
           ? row.forecastBranches
-                .map(StoreBranchIdentityRegistry.displayName)
+                .map(StoreBranchIdentityRegistry.excelName)
                 .join(' / ')
           : null,
       'classification_through': row.classThresholds['through'],
@@ -97,7 +97,7 @@ List<Map<String, dynamic>> onlineOverviewExportRows(
       'estimated_network_sales_value_aed':
           row.classification['estimated_network_sales_value'],
       'priority_branches': row.priorityBranches
-          .map(StoreBranchIdentityRegistry.displayName)
+          .map(StoreBranchIdentityRegistry.excelName)
           .join(' / '),
       'class_evidence_status': row.evidenceStatus,
       'class_evidence_note': row.evidenceNote,
@@ -124,7 +124,7 @@ List<Map<String, dynamic>> onlineOverviewExportRows(
       'branches_with_stock': row.stockedBranches,
       'stock_is_partial': row.partialStock,
       'missing_branch_reports': row.missingBranches
-          .map(StoreBranchIdentityRegistry.displayName)
+          .map(StoreBranchIdentityRegistry.excelName)
           .join(' / '),
       'a_qualification': row.aQualification,
       'repeat_demand_evidence': row.repeatEvidence,

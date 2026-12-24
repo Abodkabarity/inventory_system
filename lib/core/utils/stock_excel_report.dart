@@ -120,7 +120,7 @@ class StockExcelReport {
   }
 
   Object _value(String key, Object? value, String type) {
-    final display = StoreBranchIdentityRegistry.exportValue(key, value);
+    final display = StoreBranchIdentityRegistry.excelValue(key, value);
     if (display == null) return '';
     if (display is bool) return display ? 'Yes' : 'No';
     if (type == 'date') return _date(display) ?? display.toString();

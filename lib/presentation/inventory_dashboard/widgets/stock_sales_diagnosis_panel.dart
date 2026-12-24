@@ -60,7 +60,7 @@ class _StockSalesDiagnosisPanelState extends State<StockSalesDiagnosisPanel> {
         ...d.channelChanges(widget.salesMix),
         for (final b in d.branches.where((b) => b.expected > 0))
           {
-            'branch': StoreBranchIdentityRegistry.displayName(b.branch),
+            'branch': StoreBranchIdentityRegistry.excelName(b.branch),
             'Stock left Qty': b.stockKnown ? b.stock : null,
             'Expected sales Qty in 3 days': b.expected,
             'Sold Qty in 3 days': b.actual,

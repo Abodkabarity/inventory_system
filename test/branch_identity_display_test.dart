@@ -29,6 +29,39 @@ void main() {
     );
   });
 
+  test('Excel keeps raw branch names while screen and CSV labels keep 71', () {
+    expect(StoreBranchIdentityRegistry.excelName('Al Ain'), 'Al Ain');
+    expect(StoreBranchIdentityRegistry.excelName('71 Al Ain'), 'Al Ain');
+    expect(
+      StoreBranchIdentityRegistry.excelName('71 Original', {
+        '71 ORIGINAL': '71',
+        'ORIGINAL': '71',
+      }),
+      '71 Original',
+    );
+    expect(StoreBranchIdentityRegistry.excelName('Unknown'), 'Unknown');
+    expect(StoreBranchIdentityRegistry.excelName(null), '');
+    for (final key in [
+      'branch',
+      'Branch',
+      'Warehouse',
+      'from_branch',
+      'to_branch',
+    ]) {
+      expect(StoreBranchIdentityRegistry.excelValue(key, 'Al Ain'), 'Al Ain');
+    }
+    expect(StoreBranchIdentityRegistry.excelValue('Qty', 71), 71);
+    expect(
+      StoreBranchIdentityRegistry.excelValue('item_name', '71 Product'),
+      '71 Product',
+    );
+    expect(StoreBranchIdentityRegistry.displayName('Al Ain'), '71 Al Ain');
+    expect(
+      StoreBranchIdentityRegistry.exportValue('branch_name', 'Al Ain'),
+      '71 Al Ain',
+    );
+  });
+
   test('decorates a selected CSV field and preserves quoted neighbours', () {
     expect(
       decorateBranchCsvField('123,"Al Ain","item, one"', 1),

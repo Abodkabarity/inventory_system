@@ -23,7 +23,7 @@ class AvailabilityKpiExcelExporter {
     final title = sheet.getRangeByName('A1:S1');
     title.merge();
     title.setText(
-      'Availability KPI — ${StoreBranchIdentityRegistry.displayName(branch)}',
+      'Availability KPI — ${StoreBranchIdentityRegistry.excelName(branch)}',
     );
     title.cellStyle
       ..bold = true
@@ -89,7 +89,7 @@ class AvailabilityKpiExcelExporter {
       final item = items[index];
       final row = headerRow + index + 1;
       final values = <Object?>[
-        StoreBranchIdentityRegistry.displayName(item.branchName),
+        StoreBranchIdentityRegistry.excelName(item.branchName),
         item.itemCode,
         item.itemName,
         _selectionReason(item),

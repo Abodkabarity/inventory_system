@@ -1,17 +1,17 @@
 import '../../domain/entities/stock_redistribution_plan.dart';
 import 'store_branch_identity_registry.dart';
 
-/// Decorate on the main isolate before generic Excel worker processing.
+/// Keep original branch identities before generic Excel worker processing.
 List<Map<String, dynamic>> stockRedistributionExportRows(
   StockRedistributionPlan plan,
 ) => [
   for (final t in plan.transfers)
     {
-      'from_branch': StoreBranchIdentityRegistry.exportValue(
+      'from_branch': StoreBranchIdentityRegistry.excelValue(
         'from_branch',
         t.from.branch,
       ),
-      'to_branch': StoreBranchIdentityRegistry.exportValue(
+      'to_branch': StoreBranchIdentityRegistry.excelValue(
         'to_branch',
         t.to.branch,
       ),

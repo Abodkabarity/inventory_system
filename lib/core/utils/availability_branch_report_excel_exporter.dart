@@ -94,7 +94,7 @@ class AvailabilityBranchReportExcelExporter {
       final row = headerRow + index + 1;
       final values = <Object?>[
         index + 1,
-        StoreBranchIdentityRegistry.displayName(branch.branchName),
+        StoreBranchIdentityRegistry.excelName(branch.branchName),
         branch.availabilityRate / 100,
         _performanceBand(branch.availabilityRate),
         branch.masterItems,

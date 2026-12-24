@@ -179,7 +179,7 @@ void main() {
       expect(bytes.length, lessThan(50000));
       expect(
         xmlFile(zip, 'xl/sharedStrings.xml'),
-        contains('71 Asharej Branch'),
+        contains('Asharej Branch'),
       );
       final preview = parseWorkbook(bytes, branch, original);
       expect(preview.changes, isEmpty);

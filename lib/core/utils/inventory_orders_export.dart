@@ -55,7 +55,7 @@ class InventoryOrdersExporter {
         final key = visibleColumns[c];
 
         final value =
-            StoreBranchIdentityRegistry.exportValue(
+            StoreBranchIdentityRegistry.excelValue(
               key,
               row[key],
             )?.toString() ??

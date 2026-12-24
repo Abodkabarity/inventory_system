@@ -987,7 +987,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(exported!.single['item_code'], 'EXPENSIVE');
     expect(exported!.single['estimated_retail_value_2026'], 4000);
-    expect(exported!.single['online_branches'], '71 Web Shop');
+    expect(exported!.single['online_branches'], 'Web Shop');
     expect(exported!.single['purchase_status'], 'AVAILABLE');
     expect(tester.takeException(), isNull);
   });

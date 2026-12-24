@@ -10,7 +10,7 @@ typedef StockRegisterExporter =
 
 Map<String, dynamic> stockRegisterExportRow(StockManagementItem item) => {
   if (item.isCdReceipt)
-    'Warehouse': StoreBranchIdentityRegistry.exportValue(
+    'Warehouse': StoreBranchIdentityRegistry.excelValue(
       'Warehouse',
       item.warehouse,
     ).toString().toUpperCase(),

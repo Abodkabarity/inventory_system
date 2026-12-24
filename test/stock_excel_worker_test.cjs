@@ -51,7 +51,7 @@ async function build(start, rows, workerScript = script) {
   }
   assert.notEqual(sheet.getCell('A2').fill.fgColor.argb, sheet.getCell('A3').fill.fgColor.argb);
   assert.equal(sheet.getCell('A2').value, '00123');
-  assert.equal(sheet.getCell('C2').value, '71 Zakher Branch');
+  assert.equal(sheet.getCell('C2').value, 'Zakher Branch');
   assert.equal(sheet.getCell('C3').value, 'CITY');
   assert.equal(sheet.getCell('D2').value.toISOString(), '2025-01-01T00:00:00.000Z');
   assert.equal(sheet.getCell('D2').numFmt, 'dd/mm/yyyy');

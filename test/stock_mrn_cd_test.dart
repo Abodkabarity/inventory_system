@@ -233,7 +233,7 @@ void main() {
     },
   );
   testWidgets(
-    'CD page has Warehouse first, refreshes 71 labels, searches and exports displayed branch names',
+    'CD page has Warehouse first, refreshes 71 labels, searches display labels and exports raw branch names',
     (tester) async {
       List<Map<String, dynamic>>? exported;
       String? file;
@@ -274,7 +274,7 @@ void main() {
       expect(exported!.length, 1);
       final row = exported!.single;
       expect(row.keys.first, 'Warehouse');
-      expect(row['Warehouse'], '71 ALPHA');
+      expect(row['Warehouse'], 'ALPHA');
       expect(row['Total Qty'], 12);
       expect(row['Bonus Qty'], 2);
       expect(row.containsKey('Received Qty'), false);
@@ -282,7 +282,7 @@ void main() {
       expect(report.sheetName, 'MRN CD Overview');
       expect(
         report.values.single[report.keys.indexOf('Warehouse')],
-        '71 ALPHA',
+        'ALPHA',
       );
       expect(tester.takeException(), isNull);
     },

@@ -65,11 +65,11 @@ class AvailabilityAllocationExcelExporter {
       final allocation = rows[index];
       final row = headerRow + index + 1;
       final values = <Object>[
-        StoreBranchIdentityRegistry.displayName(allocation.fromBranch),
+        StoreBranchIdentityRegistry.excelName(allocation.fromBranch),
         allocation.itemCode,
         allocation.itemName,
         allocation.qty,
-        StoreBranchIdentityRegistry.displayName(allocation.toBranch),
+        StoreBranchIdentityRegistry.excelName(allocation.toBranch),
       ];
       for (var column = 1; column <= columnCount; column++) {
         final cell = sheet.getRangeByIndex(row, column);

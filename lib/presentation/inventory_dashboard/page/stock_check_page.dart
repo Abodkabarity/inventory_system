@@ -824,6 +824,7 @@ class _StockCheckPageState extends State<StockCheckPage> {
                             child: _analysisLoading && _checkKindFilter != 'kpi'
                                 ? _detailWaiting('Loading selected projects...')
                                 : _StockCheckAnalysisPanel(
+                                    preserveBranchLabels: _hasStoreInbox,
                                     isKpi:
                                         _canCreateKpi &&
                                         _checkKindFilter == 'kpi',
@@ -955,11 +956,13 @@ class _StockCheckPageState extends State<StockCheckPage> {
     try {
       if (analysis) {
         await StockCheckExcelExporter.exportAnalysis(
+          preserveBranchLabels: _hasStoreInbox,
           rows: selectedAnalysisRows,
           title: 'Stock Check Accuracy Analysis',
         );
       } else {
         await StockCheckExcelExporter.export(
+          preserveBranchLabels: _hasStoreInbox,
           rows: _visibleDetailRows.isEmpty ? selectedRows : _visibleDetailRows,
           title: selectedRows.first.title,
         );
@@ -1387,6 +1390,7 @@ class _StockCheckPageState extends State<StockCheckPage> {
         Expanded(
           child: _showAnalysis
               ? _StockCheckAnalysisPanel(
+                  preserveBranchLabels: _hasStoreInbox,
                   isKpi: _canCreateKpi && _checkKindFilter == 'kpi',
                   isLoading: _analysisLoading,
                   loadError: _analysisError,
@@ -1725,6 +1729,7 @@ class _StockCheckResultTable extends StatefulWidget {
 }
 
 class _StockCheckAnalysisPanel extends StatefulWidget {
+  final bool preserveBranchLabels;
   final Future<StockCheckKpiAdjustments> Function(List<StockCheckCampaign>)?
   loadAdjustments;
   final bool isKpi;
@@ -1739,6 +1744,7 @@ class _StockCheckAnalysisPanel extends StatefulWidget {
   final VoidCallback onSelectBatches;
 
   const _StockCheckAnalysisPanel({
+    this.preserveBranchLabels = false,
     this.loadAdjustments,
     this.isKpi = false,
     this.isLoading = false,
@@ -2100,6 +2106,7 @@ class _StockCheckAnalysisPanelState extends State<_StockCheckAnalysisPanel> {
     await Future<void>.delayed(const Duration(milliseconds: 80));
     try {
       await StockCheckExcelExporter.exportAnalysis(
+        preserveBranchLabels: widget.preserveBranchLabels,
         rows: widget.rows,
         title: 'Stock Check Accuracy Analysis',
       );
@@ -2136,6 +2143,7 @@ class _StockCheckAnalysisPanelState extends State<_StockCheckAnalysisPanel> {
         }
       }
       await StockCheckExcelExporter.exportProjectComparison(
+        preserveBranchLabels: widget.preserveBranchLabels,
         rows: rows,
         title: 'Stock Check Project Comparison',
       );

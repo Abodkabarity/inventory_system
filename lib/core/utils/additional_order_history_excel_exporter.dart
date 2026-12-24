@@ -29,7 +29,9 @@ class AdditionalOrderHistoryExcelExporter {
         .getRangeByIndex(2, 2)
         .setText('${_formatDate(from)} -> ${_formatDate(to)}');
     sheet.getRangeByIndex(2, 4).setText('Branch');
-    sheet.getRangeByIndex(2, 5).setText(branch);
+    sheet
+        .getRangeByIndex(2, 5)
+        .setText(StoreBranchIdentityRegistry.excelName(branch));
     sheet.getRangeByIndex(3, 1).setText('Search');
     sheet.getRangeByIndex(3, 2).setText(query.isEmpty ? 'All' : query);
     sheet.getRangeByIndex(3, 4).setText('Rows');
@@ -78,7 +80,7 @@ class AdditionalOrderHistoryExcelExporter {
       final values = [
         r + 1,
         _statusLabel(_text(row, 'status')),
-        StoreBranchIdentityRegistry.displayName(_text(row, 'branch_name')),
+        StoreBranchIdentityRegistry.excelName(_text(row, 'branch_name')),
         _text(row, 'item_code'),
         _text(row, 'item_name'),
         _num(row['request_qty']),

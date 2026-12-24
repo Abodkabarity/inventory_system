@@ -72,6 +72,11 @@ class StockCheckProjectComparisonExportRow {
 }
 
 class StockCheckExcelExporter {
+  static String _branchName(String branch, bool preserveBranchLabels) =>
+      preserveBranchLabels
+      ? StoreBranchIdentityRegistry.displayName(branch)
+      : StoreBranchIdentityRegistry.excelName(branch);
+
   static Future<void> exportKpiAnalysis({
     required StockCheckKpiReport report,
     KpiExportJob? job,
@@ -157,7 +162,7 @@ class StockCheckExcelExporter {
     StockCheckKpiTotals totals,
     StockCheckKpiReport report,
   ) => [
-    StoreBranchIdentityRegistry.displayName(branch),
+    StoreBranchIdentityRegistry.excelName(branch),
     totals.total,
     totals.scored,
     totals.correct,
@@ -173,7 +178,7 @@ class StockCheckExcelExporter {
     StockCheckKpiItem item,
     StockCheckKpiReport report,
   ) => [
-    StoreBranchIdentityRegistry.displayName(item.branch),
+    StoreBranchIdentityRegistry.excelName(item.branch),
     item.code,
     item.name,
     item.projectCount,
@@ -397,7 +402,7 @@ class StockCheckExcelExporter {
         details,
         index++,
         [
-          StoreBranchIdentityRegistry.displayName(item.branch),
+          StoreBranchIdentityRegistry.excelName(item.branch),
           item.code,
           item.name,
           previous.period,
@@ -459,6 +464,7 @@ class StockCheckExcelExporter {
   static Future<void> export({
     required List<StockCheckTask> rows,
     required String title,
+    bool preserveBranchLabels = false,
   }) async {
     final workbook = xlsio.Workbook();
     final sheet = workbook.worksheets[0];
@@ -511,7 +517,7 @@ class StockCheckExcelExporter {
       final values = [
         r + 1,
         row.title,
-        StoreBranchIdentityRegistry.displayName(row.branchName),
+        _branchName(row.branchName, preserveBranchLabels),
         row.itemCode,
         row.itemName,
         row.systemQty ?? '',
@@ -582,6 +588,7 @@ class StockCheckExcelExporter {
   static Future<void> exportBranchResult({
     required List<StockCheckTask> rows,
     required String title,
+    bool preserveBranchLabels = false,
   }) async {
     final workbook = xlsio.Workbook();
     final sheet = workbook.worksheets[0];
@@ -626,7 +633,7 @@ class StockCheckExcelExporter {
     for (var r = 0; r < sorted.length; r++) {
       final row = sorted[r];
       final values = [
-        StoreBranchIdentityRegistry.displayName(row.branchName),
+        _branchName(row.branchName, preserveBranchLabels),
         row.itemCode,
         row.itemName,
         row.systemQty ?? '',
@@ -680,6 +687,7 @@ class StockCheckExcelExporter {
   static Future<void> exportAnalysis({
     required List<StockCheckTask> rows,
     required String title,
+    bool preserveBranchLabels = false,
   }) async {
     final workbook = xlsio.Workbook();
     final sheet = workbook.worksheets[0];
@@ -716,7 +724,7 @@ class StockCheckExcelExporter {
       final row = branchRows[r];
       final values = [
         r + 1,
-        StoreBranchIdentityRegistry.displayName(row.branch),
+        _branchName(row.branch, preserveBranchLabels),
         row.projects,
         row.total,
         row.submitted,
@@ -780,7 +788,7 @@ class StockCheckExcelExporter {
     for (var r = 0; r < sortedRows.length; r++) {
       final row = sortedRows[r];
       final values = [
-        StoreBranchIdentityRegistry.displayName(row.branchName),
+        _branchName(row.branchName, preserveBranchLabels),
         row.itemCode,
         row.itemName,
         row.systemQty ?? '',
@@ -858,6 +866,7 @@ class StockCheckExcelExporter {
   static Future<void> exportProjectComparison({
     required List<StockCheckProjectComparisonExportRow> rows,
     required String title,
+    bool preserveBranchLabels = false,
   }) async {
     final workbook = xlsio.Workbook(2);
     final summary = workbook.worksheets[0]..name = 'Branch Comparison';
@@ -889,7 +898,7 @@ class StockCheckExcelExporter {
       final rate = total == 0 ? 100.0 : matching * 100 / total;
       final values = [
         index + 1,
-        StoreBranchIdentityRegistry.displayName(branches[index]),
+        _branchName(branches[index], preserveBranchLabels),
         branchRows.first.firstProject,
         branchRows.first.secondProject,
         total,
@@ -933,7 +942,7 @@ class StockCheckExcelExporter {
         details,
         index + 2,
         [
-          StoreBranchIdentityRegistry.displayName(row.branch),
+          _branchName(row.branch, preserveBranchLabels),
           row.itemCode,
           row.itemName,
           row.firstProject,

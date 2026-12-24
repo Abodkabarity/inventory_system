@@ -22,7 +22,7 @@ class MismatchReviewExporter {
       for (var r = 0; r < rows.length; r++) {
         if (r % 250 == 0) await Future<void>.delayed(Duration.zero);
         for (var c = 0; c < columns.length; c++) {
-          final v = StoreBranchIdentityRegistry.exportValue(
+          final v = StoreBranchIdentityRegistry.excelValue(
             columns[c],
             rows[r][columns[c]],
           );

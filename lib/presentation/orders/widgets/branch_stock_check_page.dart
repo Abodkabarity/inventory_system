@@ -727,6 +727,7 @@ class _BranchStockCheckPageState extends State<BranchStockCheckPage> {
     try {
       await SchedulerBinding.instance.endOfFrame;
       await StockCheckExcelExporter.exportBranchResult(
+        preserveBranchLabels: widget.branchName.trim().toUpperCase() == 'STORE',
         rows: rows,
         title: rows.first.title,
       );

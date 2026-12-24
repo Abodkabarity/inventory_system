@@ -147,7 +147,7 @@ void main() {
         row(branch: 'City', type: 'DECREASE'),
         {...row(), 'moved_at': '2026-10-10', 'action_type': 'system_move'},
       ], now: now);
-      expect(rows[0]['branch_name'], '71 Al Ain');
+      expect(rows[0]['branch_name'], 'Al Ain');
       expect(rows[1]['branch_name'], 'City');
       expect(rows[0]['remaining_days'], 16);
       expect(rows[1]['remaining_days'], 31);

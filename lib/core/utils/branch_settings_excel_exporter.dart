@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'package:syncfusion_flutter_xlsio/xlsio.dart' as xlsio;
 import '../../domain/entities/branch_setting.dart';
 import 'store_branch_identity_registry.dart';
-import 'branch_setting_display.dart';
 
 /// One row per supplied branch, including every configured setting.
 Uint8List buildBranchSettingsExcel(List<BranchSetting> rows) {
@@ -43,7 +42,7 @@ Uint8List buildBranchSettingsExcel(List<BranchSetting> rows) {
     for (var r = 0; r < rows.length; r++) {
       final b = rows[r];
       final values = <Object?>[
-        branchSettingDisplayName(b),
+        StoreBranchIdentityRegistry.excelName(b.branchName),
         b.email,
         b.isActive ? 'Active' : 'Inactive',
         b.zone,

@@ -91,7 +91,7 @@ class ExcelExporter {
 
       for (int c = 0; c < columns.length; c++) {
         final key = columns[c];
-        final value = StoreBranchIdentityRegistry.exportValue(key, row[key]);
+        final value = StoreBranchIdentityRegistry.excelValue(key, row[key]);
 
         final cell = sheet.getRangeByIndex(r + 2, c + 1);
 

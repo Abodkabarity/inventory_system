@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// App-wide display metadata for branches.
 ///
 /// Raw branch names remain untouched for queries, matching, and writes.
-/// Labels and exported branch cells use [displayName].
+/// Screen labels use [displayName]; XLSX reports use [excelName].
 /// This registry only decorates names whose authoritative `branch_group` is 71.
 class StoreBranchIdentityRegistry {
   StoreBranchIdentityRegistry._();
@@ -71,7 +71,7 @@ class StoreBranchIdentityRegistry {
     return group?.trim() == '71';
   }
 
-  /// Use only for labels and exported cells. Keep the original name for
+  /// Use only for display labels. Keep the original name for
   /// database filters, grouping, imports, and file paths.
   static String displayName(String? branchName, [Map<String, String>? source]) {
     final name = (branchName ?? '').trim();
@@ -79,6 +79,23 @@ class StoreBranchIdentityRegistry {
     if (name.startsWith('71 ')) return name;
     return '71 $name';
   }
+
+  /// Original branch identity for Excel; never adds the group 71 display badge.
+  /// Resolve a known decorated label only when it is not itself a raw identity.
+  static String excelName(String? branchName, [Map<String, String>? source]) {
+    final name = (branchName ?? '').trim();
+    final known = source ?? groups.value;
+    if (!known.containsKey(_key(name)) && name.startsWith('71 ')) {
+      final original = name.substring(3);
+      if (isSeventyOne(original, known)) return original;
+    }
+    return name;
+  }
+
+  static Object? excelValue(String column, Object? value) =>
+      _branchExportColumns.contains(column)
+      ? excelName(value?.toString())
+      : value;
 
   static Object? exportValue(String column, Object? value) {
     if (_branchExportColumns.contains(column)) {

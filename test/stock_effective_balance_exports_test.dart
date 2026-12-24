@@ -78,7 +78,7 @@ void main() {
         'branches.xlsx',
       );
       final values = report.values.toList();
-      expect(values.first[report.keys.indexOf('branch')], '71 Zakher Branch');
+      expect(values.first[report.keys.indexOf('branch')], 'Zakher Branch');
       expect(values.last[report.keys.indexOf('branch')], 'CITY');
       expect(values.first[report.keys.indexOf('stock')], 4);
       expect(data['branches_final_reorder'], 4);

@@ -49,11 +49,11 @@ class AllocationExcelExporter {
     for (var r = 0; r < rows.length; r++) {
       final row = rows[r];
       final values = [
-        StoreBranchIdentityRegistry.displayName(row.fromBranch),
+        StoreBranchIdentityRegistry.excelName(row.fromBranch),
         row.itemCode,
         row.itemName,
         row.qty,
-        StoreBranchIdentityRegistry.displayName(row.toBranch),
+        StoreBranchIdentityRegistry.excelName(row.toBranch),
       ];
 
       for (var c = 0; c < values.length; c++) {
@@ -125,7 +125,7 @@ class AllocationExcelExporter {
     for (var r = 0; r < rows.length; r++) {
       final row = rows[r];
       final values = [
-        StoreBranchIdentityRegistry.displayName(row.branch),
+        StoreBranchIdentityRegistry.excelName(row.branch),
         row.itemCode,
         row.itemName,
         row.shortageQty,

@@ -61,7 +61,7 @@ StockRedistributionPlan plan(Map<String, dynamic> raw) {
 
 void main() {
   test(
-    'Excel worker rows decorate authoritative group 71 without changing quantities',
+    'Excel worker rows keep original branch names without changing quantities',
     () {
       final raw = fixture();
       makeIdle(raw);
@@ -73,12 +73,12 @@ void main() {
         'SELLING': 'APG',
       };
       final rows = stockRedistributionExportRows(p);
-      expect(rows.single['from_branch'], '71 Donor');
+      expect(rows.single['from_branch'], 'Donor');
       expect(rows.single['to_branch'], 'Selling');
       final report = StockExcelReport(rows, 'sales_analysis');
       expect(
         report.values.single[report.keys.indexOf('from_branch')],
-        '71 Donor',
+        'Donor',
       );
       expect(rows.single['Suggested transfer Qty'], p.suggestedQty);
       StoreBranchIdentityRegistry.groups.value = {};

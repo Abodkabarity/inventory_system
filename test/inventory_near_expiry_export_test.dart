@@ -69,7 +69,7 @@ void main() {
     },
   );
   test(
-    'typed XLSX exports matching products plus complete branch follow-up and group71 labels',
+    'typed XLSX exports matching products plus complete branch follow-up and original names',
     () async {
       StoreBranchIdentityRegistry.groups.value = {'SAMA': '71'};
       addTearDown(() => StoreBranchIdentityRegistry.groups.value = {});
@@ -89,7 +89,7 @@ void main() {
         );
       }
       final strings = file('xl/sharedStrings.xml');
-      expect(strings, contains('71 SAMA'));
+      expect(strings, contains('>SAMA<'));
       expect(strings, contains('In progress'));
       expect(strings, contains('Not started'));
       expect(strings, isNot(contains('draft-secret')));

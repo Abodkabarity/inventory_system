@@ -60,7 +60,7 @@ Uint8List buildInventoryNearExpiryExcel(
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
       final r = i + 2;
-      text(products, r, 1, StoreBranchIdentityRegistry.displayName(row.branch));
+      text(products, r, 1, StoreBranchIdentityRegistry.excelName(row.branch));
       text(products, r, 2, row.first.itemCode);
       text(products, r, 3, row.first.itemName);
       date(products, r, 4, row.first.expiry, 'mmm yyyy');
@@ -89,7 +89,7 @@ Uint8List buildInventoryNearExpiryExcel(
         branches,
         r,
         1,
-        StoreBranchIdentityRegistry.displayName(branch.name),
+        StoreBranchIdentityRegistry.excelName(branch.name),
       );
       text(branches, r, 2, branch.status.label);
       branches.getRangeByIndex(r, 3).setNumber(branch.projectCount.toDouble());

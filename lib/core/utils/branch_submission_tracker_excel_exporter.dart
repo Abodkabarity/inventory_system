@@ -133,7 +133,7 @@ class BranchSubmissionTrackerExcelExporter {
       _writeRow(sheet, i + 2, [
         i + 1,
         _date(row.runDate),
-        StoreBranchIdentityRegistry.displayName(row.branchName),
+        StoreBranchIdentityRegistry.excelName(row.branchName),
         row.zone,
         row.zoneManager,
         row.zoneManagerEmail,

@@ -105,8 +105,8 @@ void main() {
     );
     final workbook = entry('xl/workbook.xml');
     final sharedStrings = entry('xl/sharedStrings.xml');
-    expect(sharedStrings, contains('Scope: 71 AL AIN MAIN'));
-    expect(sharedStrings, contains('>71 AL AIN MAIN<'));
+    expect(sharedStrings, contains('Scope: AL AIN MAIN'));
+    expect(sharedStrings, contains('>AL AIN MAIN<'));
     expect(item.branchName, 'AL AIN MAIN');
 
     expect(workbook, contains('Fill Rate Gap Analysis'));

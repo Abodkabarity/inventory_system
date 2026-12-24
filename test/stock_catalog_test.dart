@@ -255,7 +255,7 @@ void main() {
     },
   );
   test(
-    'Excel decorates only authoritative 71 branches, preserves identities and totals',
+    'Excel keeps original branch names, identities and totals',
     () {
       StoreBranchIdentityRegistry.groups.value = {
         'AL AIN': '71',
@@ -266,7 +266,7 @@ void main() {
         {'branch': 'CITY', 'stock': 8.0},
       ];
       final excel = StockExcelReport(raw, 'branches.xlsx').values.toList();
-      expect(excel.first, ['71 AL AIN', 23.5]);
+      expect(excel.first, ['AL AIN', 23.5]);
       expect(excel.last, ['CITY', 8.0]);
       expect(raw.first['branch'], 'AL AIN');
       final exported = catalogExportRow(fixture());

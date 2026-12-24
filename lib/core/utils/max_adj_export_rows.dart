@@ -12,7 +12,7 @@ List<Map<String, dynamic>> maxAdjExportRows(
     final historical = row['moved_at'] != null || row['action_type'] != null;
     return <String, dynamic>{
       for (final entry in row.entries)
-        entry.key: StoreBranchIdentityRegistry.exportValue(
+        entry.key: StoreBranchIdentityRegistry.excelValue(
           entry.key,
           entry.value,
         ),

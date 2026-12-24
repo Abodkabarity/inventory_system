@@ -103,7 +103,7 @@ class FormularyExcelExporter {
 
       for (int c = 0; c < headers.length; c++) {
         final key = headers[c];
-        final value = StoreBranchIdentityRegistry.exportValue(key, row[key]);
+        final value = StoreBranchIdentityRegistry.excelValue(key, row[key]);
 
         final cell = sheet.getRangeByIndex(r + 2, c + 1);
 

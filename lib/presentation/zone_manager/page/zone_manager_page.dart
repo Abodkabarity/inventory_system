@@ -1635,7 +1635,7 @@ class _ZoneManagerPageState extends State<ZoneManagerPage> {
       }
       for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
         for (var col = 0; col < columns.length; col++) {
-          final value = StoreBranchIdentityRegistry.exportValue(
+          final value = StoreBranchIdentityRegistry.excelValue(
             columns[col].key,
             rows[rowIndex][columns[col].key],
           );

@@ -41,7 +41,7 @@ void main() {
         now: DateTime.utc(2026, 11, 26),
       );
       final values = report.values.toList();
-      expect(values[0][0], '71 Al Ain');
+      expect(values[0][0], 'Al Ain');
       expect(values[1][0], 'City');
       expect(values[0][1], '00123');
       expect(values[0][3], 0);

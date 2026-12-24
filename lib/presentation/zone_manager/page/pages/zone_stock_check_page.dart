@@ -147,7 +147,7 @@ extension _ZoneStockCheckPageView on _ZoneManagerPageState {
         rows,
         _selectedBranch == 'ALL'
             ? 'Stock_Check_${_safe(_zoneLabel)}_Visible'
-            : 'Stock_Check_${_safe(projectTitle)}_${_safe(StoreBranchIdentityRegistry.displayName(_selectedBranch))}',
+            : 'Stock_Check_${_safe(projectTitle)}_${_safe(StoreBranchIdentityRegistry.excelName(_selectedBranch))}',
       ),
     );
   }

@@ -34,7 +34,7 @@ Map<String, dynamic> _unitExportRow(
   }
   final e = group.first;
   return {
-    'Branch': StoreBranchIdentityRegistry.exportValue('Branch', branch),
+    'Branch': StoreBranchIdentityRegistry.excelValue('Branch', branch),
     'Project': group.entries
         .map((entry) => entry.projectName)
         .toSet()

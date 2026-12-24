@@ -243,7 +243,7 @@ void main() {
       expect(exported['forecast_horizon_months'], 6);
       expect(exported['forecast_qty'], 42.5);
       expect(exported['forecast_estimated_sales_aed'], 425);
-      expect(exported['suggested_online_branches'], '71 Web Shop');
+      expect(exported['suggested_online_branches'], 'Web Shop');
       expect(exported['mrn_product_age'], 'new');
       expect(exported['first_mrn_date'], '2026-09-08');
       expect(exported['new_product_until'], '2027-03-08');
@@ -348,7 +348,7 @@ void main() {
     expect(exported.single['sales_orientation'], 'INHOUSE');
   });
   test(
-    'worker export preserves ABCMT, model advisory, numeric values and group 71 labels',
+    'worker export preserves ABCMT, model advisory, numeric values and original branch names',
     () {
       StoreBranchIdentityRegistry.groups.value = {
         'WEB SHOP': '71',
@@ -383,12 +383,12 @@ void main() {
         snapshot: data,
         scope: OnlineSalesScope.onlineOnly,
       );
-      expect(exported.first['branch_name'], '71 Web Shop');
+      expect(exported.first['branch_name'], 'Web Shop');
       expect(exported.last['branch_name'], 'Online Two');
       expect(exported.first['rank'], 'C');
       expect(exported.last['rank'], 'A');
       expect(exported.last['a_qualification'], 'Concentrated demand');
-      expect(exported.last['priority_branches'], '71 Web Shop / Online Two');
+      expect(exported.last['priority_branches'], 'Web Shop / Online Two');
       expect(exported.first['estimated_retail_value_2026'], 4000);
       expect(exported.first['online_stock_cover_days'], 230);
       expect(exported.first['price_affects_abc'], isFalse);

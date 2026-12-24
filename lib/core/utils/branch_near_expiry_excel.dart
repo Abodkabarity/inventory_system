@@ -104,7 +104,7 @@ class BranchNearExpiryExcel {
       sheet
           .getRangeByName('A2')
           .setText(
-            '${StoreBranchIdentityRegistry.exportValue('Branch', branch)}'
+            '${StoreBranchIdentityRegistry.excelValue('Branch', branch)}'
             '  •  ${DateFormat('MMMM yyyy', 'en').format(s.month)}',
           );
       sheet

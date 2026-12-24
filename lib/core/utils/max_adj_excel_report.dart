@@ -96,7 +96,7 @@ class MaxAdjExcelReport {
   }
 
   Object _value(String key, Object? raw) {
-    final value = StoreBranchIdentityRegistry.exportValue(key, raw);
+    final value = StoreBranchIdentityRegistry.excelValue(key, raw);
     if (value == null) return '';
     if (_dates.contains(key)) {
       return MaxAdjustmentExpiry.parseDate(value)?.toIso8601String() ??

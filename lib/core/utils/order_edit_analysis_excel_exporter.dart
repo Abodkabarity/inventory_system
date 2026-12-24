@@ -272,7 +272,7 @@ class OrderEditAnalysisExcelExporter {
         (row) => columns
             .map(
               (col) =>
-                  StoreBranchIdentityRegistry.exportValue(
+                  StoreBranchIdentityRegistry.excelValue(
                     col.key,
                     row[col.key],
                   ) ??

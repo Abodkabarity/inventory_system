@@ -44,7 +44,7 @@ void main() {
   );
 
   test(
-    'Excel includes every setting with typed numbers, dates and group 71 identity',
+    'Excel includes every setting with typed numbers, dates and original branch identity',
     () {
       StoreBranchIdentityRegistry.groups.value = const {'EAST': 'APG'};
       addTearDown(() => StoreBranchIdentityRegistry.groups.value = const {});
@@ -87,7 +87,7 @@ void main() {
       expect(text('J1'), 'Orders / Week');
       expect(text('R1'), 'Company');
       expect(text('R2'), '71');
-      expect(text('A2'), '71 East');
+      expect(text('A2'), 'East');
       expect(text('B2'), original.email);
       expect(text('C2'), 'Active');
       expect(text('D2'), original.zone);
