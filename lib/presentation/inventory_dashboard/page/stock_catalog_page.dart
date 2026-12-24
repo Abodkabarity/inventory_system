@@ -1,6 +1,9 @@
 import '../../../core/utils/stock_excel_export.dart';
 import '../../widgets/inventory_dropdown.dart';
 import 'dart:async';
+import '../../../data/datasources/remote/upp_tibah_refill_remote_ds.dart';
+import '../../../domain/entities/upp_tibah_refill.dart';
+import '../../../domain/entities/stock_refill_shortages.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,12 +22,14 @@ import 'stock_catalog_product_dialog.dart';
 
 class StockCatalogPage extends StatefulWidget {
   final StockCatalogDataSource? dataSource;
+  final TibahRefillRepository? shortageSource;
   final bool readOnly;
   final bool active;
   final bool showNeedsDistributionCard;
   const StockCatalogPage({
     super.key,
     this.dataSource,
+    this.shortageSource,
     this.readOnly = false,
     this.active = true,
     this.showNeedsDistributionCard = true,
@@ -35,6 +40,23 @@ class StockCatalogPage extends StatefulWidget {
 
 class _StockCatalogPageState extends State<StockCatalogPage> {
   late final StockCatalogDataSource _source;
+  TibahRefillRepository? _shortageSource;
+  StockRefillShortages? _shortages;
+  String? _shortageError;
+
+  Future<({StockRefillShortages? data, String? error})> _loadShortages() async {
+    final source = _shortageSource;
+    if (source == null) return (data: null, error: null);
+    try {
+      return (data: StockRefillShortages(await source.fetchAll()), error: null);
+    } catch (_) {
+      return (
+        data: null,
+        error: 'UPP Shortage QTY is unavailable. Please retry.',
+      );
+    }
+  }
+
   final _search = TextEditingController();
   final _gridKey = GlobalKey<StockCatalogGridState>();
   List<StockCatalogItem>? _columnRows;
@@ -80,6 +102,13 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     super.initState();
     _source =
         widget.dataSource ?? StockCatalogRemoteDs(Supabase.instance.client);
+    if (!widget.readOnly) {
+      _shortageSource =
+          widget.shortageSource ??
+          (widget.dataSource == null
+              ? TibahRefillRemoteDs(Supabase.instance.client)
+              : null);
+    }
     if (widget.dataSource == null) {
       unawaited(StoreBranchIdentityRegistry.load(Supabase.instance.client));
     }
@@ -150,7 +179,8 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
       _error = null;
     });
     try {
-      final result = await _source.fetchAll(
+      final shortageRequest = _loadShortages();
+      final stockResult = await _source.fetchAll(
         isCancelled: () => !mounted || request != _request,
         onProgress: (loaded, total) {
           if (mounted && request == _request) {
@@ -161,7 +191,23 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
           }
         },
       );
+      final shortageResult = await shortageRequest;
       if (!mounted || request != _request) return;
+      _shortages = shortageResult.data;
+      _shortageError = shortageResult.error;
+      final result = _shortageSource == null
+          ? stockResult
+          : StockCatalogResult(
+              rows: List.unmodifiable(
+                stockResult.rows.map(
+                  (item) => StockRefillShortages.apply(item, _shortages),
+                ),
+              ),
+              summary: stockResult.summary,
+              meta: stockResult.meta,
+              categories: stockResult.categories,
+              suppliers: stockResult.suppliers,
+            );
       final sameRows = identical(_complete?.rows, result.rows);
       setState(() {
         _complete = result;
@@ -434,6 +480,11 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                         padding: EdgeInsets.only(top: 10),
                         child: LinearProgressIndicator(minHeight: 3),
                       ),
+                    if (_shortageError != null)
+                      _errorStrip(
+                        _shortageError!,
+                        () => _load(background: true),
+                      ),
                     if (_refreshError != null)
                       _errorStrip(_refreshError!, () => _resumeRefresh()),
                     const SizedBox(height: 10),
@@ -514,6 +565,7 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                 key: _gridKey,
                                 onImageHover: _prepareHoverImage,
                                 items: _result!.rows,
+                                showShortage: _shortageSource != null,
                                 onViewChanged: (rows, filtered) {
                                   setState(
                                     () => _columnRows = filtered ? rows : null,
@@ -524,6 +576,18 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                   builder: (_) => StockCatalogProductDialog(
                                     item: item,
                                     source: _source,
+                                    showShortage: _shortageSource != null,
+                                    loadItem: _shortageSource == null
+                                        ? null
+                                        : () async {
+                                            final shortages = _shortages;
+                                            return StockRefillShortages.apply(
+                                              await _source.fetchItem(
+                                                item.code,
+                                              ),
+                                              shortages,
+                                            );
+                                          },
                                     resolveImage:
                                         StockProductImageConfig.enabled &&
                                             _source is StockCatalogRemoteDs

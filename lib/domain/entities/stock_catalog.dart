@@ -12,6 +12,12 @@ class StockCatalogItem extends StockManagementItem {
       StockCatalogItem(data, distributionRules: rules);
   StockDistribution get distributionStatus => distributionRules.evaluate(this);
 
+  /// Product-level UPP refill quantity; absent values are not zero shortages.
+  double? get shortageQty {
+    final value = num.tryParse(text('shortage_qty'))?.toDouble();
+    return value != null && value.isFinite && value >= 0 ? value : null;
+  }
+
   /// Item Report purchase status, separate from calculated stock signals.
   String get itemStatus => text('item_status').trim();
   bool get surge => data['demand_surge'] == true;

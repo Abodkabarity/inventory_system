@@ -6,6 +6,7 @@ import 'stock_item_added_date.dart';
 Map<String, dynamic> catalogExportRow(StockCatalogItem item) => {
   'Item code': item.code,
   'Product': item.name,
+  'HAAD Code': item.text('haad_code'),
   'Reference': item.text('reference'),
   'Item status': item.itemStatus,
   'Created date': formatStockItemAddedDate(
@@ -23,6 +24,8 @@ Map<String, dynamic> catalogExportRow(StockCatalogItem item) => {
   'APG branches only': item.number('apg_branches_stock'),
   '71 branches stock': item.number('stock_71'),
   'Total stock': item.number('total_stock'),
+  if (item.data.containsKey('shortage_qty'))
+    'UPP Shortage QTY': item.shortageQty,
   'Cover days': item.days,
   'STORE / Total Stock %': item.storeTotalPercent,
   'Purchase Status': item.purchaseStatus,

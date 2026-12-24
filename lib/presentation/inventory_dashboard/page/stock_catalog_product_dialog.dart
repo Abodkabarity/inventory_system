@@ -10,6 +10,7 @@ import '../../../domain/entities/stock_catalog.dart';
 import '../../../domain/entities/stock_daily_sales.dart';
 import '../../../domain/entities/stock_management.dart';
 import '../widgets/stock_catalog_visuals.dart';
+import '../widgets/stock_shortage_summary.dart';
 import '../widgets/stock_chart_pair.dart';
 import '../widgets/stock_sales_summary.dart';
 import '../widgets/stock_distribution_widgets.dart';
@@ -28,6 +29,7 @@ class StockCatalogProductDialog extends StatefulWidget {
   salesPanels;
   final VoidCallback? onClose;
   final bool allowSavedFallback;
+  final bool showShortage;
   final Future<String?> Function(String)? resolveImage;
   final Future<List<String>> Function(String)? resolveImageGallery;
   final Future<List<String>> Function(String, Uint8List)? uploadProductImage;
@@ -41,6 +43,7 @@ class StockCatalogProductDialog extends StatefulWidget {
     this.salesPanels,
     this.onClose,
     this.allowSavedFallback = false,
+    this.showShortage = false,
     this.resolveImage,
     this.resolveImageGallery,
     this.uploadProductImage,
@@ -630,6 +633,8 @@ class _StockCatalogProductDialogState extends State<StockCatalogProductDialog> {
         ? 2
         : width < 1100
         ? 3
+        : widget.showShortage
+        ? (width >= 1280 ? 7 : 4)
         : 6;
     final w = (width - (cols - 1) * 12) / cols;
     final data = [
@@ -680,6 +685,11 @@ class _StockCatalogProductDialogState extends State<StockCatalogProductDialog> {
       runSpacing: 12,
       children: [
         for (var i = 0; i < data.length; i++) ...[
+          if (i == 3 && widget.showShortage)
+            SizedBox(
+              width: w,
+              child: StockShortageSummary(item: item),
+            ),
           if (i == 2)
             SizedBox(
               width: w,

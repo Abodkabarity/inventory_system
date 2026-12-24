@@ -10,12 +10,14 @@ import '../../../core/utils/stock_grid_date.dart';
 import '../../../domain/entities/stock_management.dart';
 import '../../../domain/entities/stock_catalog.dart';
 import 'stock_catalog_visuals.dart';
+import 'stock_shortage_summary.dart';
 import 'stock_sales_summary.dart';
 import 'stock_selectable_cell_text.dart';
 
 class StockCatalogGrid extends StatefulWidget {
   final List<StockCatalogItem> items;
   final ValueChanged<StockCatalogItem> onOpen;
+  final bool showShortage;
   final ValueChanged<StockCatalogItem>? onImageHover;
   final void Function(List<StockCatalogItem> rows, bool filtered)?
   onViewChanged;
@@ -23,6 +25,7 @@ class StockCatalogGrid extends StatefulWidget {
     super.key,
     required this.items,
     required this.onOpen,
+    this.showShortage = false,
     this.onImageHover,
     this.onViewChanged,
   });
@@ -77,6 +80,7 @@ class StockCatalogGridState extends State<StockCatalogGrid> {
     super.initState();
     _source = _CatalogGridSource(
       widget.items,
+      showShortage: widget.showShortage,
       onOpen: (item) => widget.onOpen(item),
       onImageHover: _hoverImage,
       onImageExit: () => _imageHoverTimer?.cancel(),
@@ -164,7 +168,7 @@ class StockCatalogGridState extends State<StockCatalogGrid> {
           }
         },
         columns: [
-          for (final c in _CatalogGridSource.columns)
+          for (final c in _source.columns)
             GridColumn(
               columnName: c.$1,
               width: _widths[c.$1] ?? c.$3,
@@ -206,7 +210,12 @@ class _CatalogGridSource extends DataGridSource {
   List<DataGridRow> _rows = [];
   final _identity = <DataGridRow, StockCatalogItem>{};
   final _positions = <DataGridRow, int>{};
-  static const columns = [
+  final bool showShortage;
+  late final List<(String, String, double, String)> columns = [
+    for (final column in _columns)
+      if (showShortage || column.$1 != 'shortage_qty') column,
+  ];
+  static const _columns = [
     (
       'product',
       'PRODUCT',
@@ -241,6 +250,12 @@ class _CatalogGridSource extends DataGridSource {
     ),
     ('store_stock', 'STORE STOCK', 145.0, 'Current STORE warehouse balance.'),
     ('total_stock', 'TOTAL STOCK', 150.0, 'STORE + all active branches.'),
+    (
+      'shortage_qty',
+      'UPP Shortage QTY',
+      165.0,
+      'Product-level UPP Shortage QTY. Not available is shown as —.',
+    ),
     (
       'supply_review',
       'STORE HISTORY',
@@ -298,12 +313,14 @@ class _CatalogGridSource extends DataGridSource {
     ),
     ('category', 'CATEGORY', 190.0, 'Product category.'),
     ('supplier', 'SUPPLIER', 250.0, 'Product supplier.'),
+    ('haad_code', 'HAAD Code', 190.0, 'Product HAAD Code from the catalog.'),
     ('main_ingredient', 'INGREDIENT', 260.0, 'Main ingredient.'),
     ('indication', 'INDICATION', 300.0, 'Product indication.'),
     ('sub_category', 'SUB-CATEGORY', 200.0, 'Product sub-category.'),
   ];
   _CatalogGridSource(
     List<StockCatalogItem> items, {
+    required this.showShortage,
     required ValueChanged<StockCatalogItem> onOpen,
     required ValueChanged<StockCatalogItem> onImageHover,
     required VoidCallback onImageExit,
@@ -320,9 +337,11 @@ class _CatalogGridSource extends DataGridSource {
 
   dynamic _value(StockCatalogItem item, String column) => switch (column) {
     'product' => item.name,
+    'shortage_qty' => item.shortageQty,
     'item_status' => item.itemStatus,
     'purchase_status_items' => item.purchaseStatus,
     'reference' ||
+    'haad_code' ||
     'category' ||
     'supplier' ||
     'main_ingredient' ||
@@ -396,10 +415,22 @@ class _CatalogGridSource extends DataGridSource {
                   : Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: switch (c.$1) {
-                'reference' => StockCellTapScope(
+                'shortage_qty' => Text(
+                  stockShortageLabel(item),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: (item.shortageQty ?? 0) > 0
+                        ? catalogRose
+                        : catalogMuted,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                'reference' || 'haad_code' => StockCellTapScope(
                   onTap: () => _onOpen(item),
                   child: StockReferenceCell(
-                    item.text('reference'),
+                    item.text(c.$1),
                     style: const TextStyle(color: catalogInk, fontSize: 12),
                   ),
                 ),
