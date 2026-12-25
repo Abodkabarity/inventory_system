@@ -206,7 +206,7 @@ void main() {
       await t.pumpAndSettle();
       expect(
         find.text(
-          "This product is not in this branch's order. Please check the product.",
+          "This product is not in this section's order. Please check.",
         ),
         findsOneWidget,
       );

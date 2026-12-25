@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'picking_verification.dart'
-    show VerificationMissingScans, VerificationCountError;
+    show
+        VerificationMissingScans,
+        VerificationCountError,
+        VerificationController;
 
 Future<bool> showVerificationShortCount(
   BuildContext context, {
@@ -120,7 +123,7 @@ Future<void> showVerificationWrongProduct(BuildContext context) {
       icon: const Icon(Icons.error_outline, color: Color(0xffb3261e), size: 36),
       title: const Text('Wrong product'),
       content: const Text(
-        "This product is not in this branch's order. Please check the product.",
+        "This product is not in this section's order. Please check.",
       ),
       actions: [
         FilledButton(
@@ -146,7 +149,11 @@ Future<void> showVerificationCountError(BuildContext context, String message) =>
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        title: const Text('Check entered quantity'),
+        title: Text(
+          message == VerificationController.productNotUploaded
+              ? 'Upload needed'
+              : 'Check entered quantity',
+        ),
         content: Text(message),
         actions: [
           FilledButton(

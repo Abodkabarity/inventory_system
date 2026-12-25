@@ -246,6 +246,8 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
           claim != c.claim) {
         return;
       }
+      await c.requireProductUpload(product);
+      if (!mounted || claim != c.claim || c.fenced || c.uncertain) return;
       if (c.counts.any((row) => row['item_code'] == product!.code)) {
         final duplicate = product;
         notices.currentState?.removeCurrentSnackBar();
@@ -295,6 +297,12 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
       });
       focusAfterBuild(qtyFocus);
       notice('Barcode scanned successfully.');
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        notice('Could not check this product. Please try again.', failed: true);
+      }
     } finally {
       if (mounted) setState(() => entering = false);
     }
@@ -781,7 +789,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 const SizedBox(width: 8),
                 Expanded(
                   child: headerMetric(
-                    'Reserving',
+                    'Pending',
                     pending,
                     const Color(0xffb45309),
                   ),
@@ -1299,7 +1307,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                 SizedBox(
                   width: width,
                   child: metric(
-                    'Reserving batches',
+                    'Pending',
                     pending,
                     Icons.schedule_rounded,
                     const Color(0xffb45309),
@@ -1444,7 +1452,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
               const Padding(
                 padding: EdgeInsets.all(36),
                 child: Text(
-                  'Branches appear automatically after batch reservation is ready.',
+                  'Scanning opens after the preparer uploads the first products.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontFamily: 'Roboto', color: muted),
                 ),
@@ -1898,7 +1906,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
         ? const Color(0xffb45309)
         : accent;
     final status = !ready
-        ? 'Reserving batches'
+        ? 'Awaiting upload'
         : phase == 'completed'
         ? 'Scanning completed'
         : phase == 'working'
@@ -2066,7 +2074,7 @@ class _StoreVerificationPageState extends State<StoreVerificationPage>
                       phase == 'completed' && ready
                           ? 'Verification finished'
                           : !ready
-                          ? 'Waiting for batch reservation'
+                          ? 'Ask preparer to upload'
                           : 'Another verifier is working',
                       style: const TextStyle(
                         fontFamily: 'Roboto',

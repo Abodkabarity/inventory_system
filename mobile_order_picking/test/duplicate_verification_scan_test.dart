@@ -12,9 +12,7 @@ void main() {
   testWidgets(
     'repeat camera scan shows own count; Cancel preserves it and Update replaces offline',
     (t) async {
-      final g = Gateway()
-        ..preparationComplete = false
-        ..countLimit = 3;
+      final g = Gateway()..countLimit = 3;
       final seed = VerificationController(g, '2026-12-10');
       await seed.start();
       await seed.acquire('SAMA', 'General', '1200');

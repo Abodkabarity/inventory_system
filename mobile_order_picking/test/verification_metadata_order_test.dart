@@ -282,19 +282,26 @@ void main() {
         false,
       );
       expect(c.quantity('P1'), 100);
+      expect(g.calls.length, before);
       final unuploaded = c.products[1];
-      expect(
-        await c.record(
+      await expectLater(
+        c.record(
           unuploaded,
           '0002',
           3,
           reviewShort: (_) async {
-            fail('No reference has been uploaded for this product.');
+            fail('No quantity comparison before preparation upload.');
           },
         ),
-        true,
+        throwsA(
+          isA<VerificationCountError>().having(
+            (e) => e.message,
+            'message',
+            VerificationController.productNotUploaded,
+          ),
+        ),
       );
-      expect(g.calls.length, before);
+      expect(c.counts.any((r) => r['item_code'] == 'P2'), false);
     },
   );
 }

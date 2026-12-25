@@ -14,8 +14,61 @@ class PartiallyUploadedDesktopGateway extends DesktopVerificationGateway {
   };
 }
 
+class WaitingUploadDesktopGateway extends DesktopVerificationGateway {
+  bool uploaded = false;
+  @override
+  String get preparationVersion => 'upload:$uploaded';
+  @override
+  Map<String, dynamic> get comparison => {
+    ...super.comparison,
+    'prepared_counts': uploaded ? {'P1': 2} : <String, num>{},
+  };
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'web scanning known unuploaded product asks for upload, then accepts same product after heartbeat',
+    (t) async {
+      final g = WaitingUploadDesktopGateway()..preparationComplete = false;
+      final setup = VerificationController(g, '2026-12-10');
+      await setup.start();
+      await setup.acquire('HRT Center', 'General', '1025');
+      setup.dispose();
+      final c = VerificationController(g, '2026-12-10');
+      await t.pumpWidget(
+        MaterialApp(home: StoreVerificationPage(controller: c)),
+      );
+      await t.pumpAndSettle();
+      final barcode = find.widgetWithText(TextField, 'Barcode');
+      await t.enterText(barcode, '0001');
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+      expect(
+        find.text(VerificationController.productNotUploaded),
+        findsOneWidget,
+      );
+      expect(find.text('Wrong product'), findsNothing);
+      expect(c.counts, isEmpty);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      final token = c.claim;
+      g.uploaded = true;
+      await c.heartbeat();
+      await t.pumpAndSettle();
+      await t.enterText(barcode, '');
+      await t.enterText(barcode, '0001');
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+      expect(
+        find.text(VerificationController.productNotUploaded),
+        findsNothing,
+      );
+      expect(find.text('Product one'), findsWidgets);
+      expect(c.claim, token);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets('short warning remains usable on narrow enlarged-text screens', (
     t,
   ) async {

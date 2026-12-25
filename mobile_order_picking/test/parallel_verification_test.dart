@@ -6,12 +6,22 @@ import 'package:mobile_order_picking/verification/verification_controller.dart';
 import 'package:mobile_order_picking/verification/verification_page.dart';
 import 'blind_verification_test.dart' show Gateway;
 
+class PartialUploadGateway extends Gateway {
+  @override
+  Map<String, dynamic> get comparison => {
+    ...super.comparison,
+    'prepared_counts': {
+      for (var i = 1; i <= 5; i++) 'P$i': preparedQty ?? countLimit,
+    },
+  };
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
     'preparation completion coalesces directory and one owned comparison refresh without item reload',
     (t) async {
-      final g = Gateway()..preparationComplete = false;
+      final g = PartialUploadGateway()..preparationComplete = false;
       addTearDown(g.events.close);
       g.branches = [
         {
@@ -21,6 +31,7 @@ void main() {
               'category': 'General',
               'ready': true,
               'preparation_complete': false,
+              'preparation_version': g.preparationVersion,
               'phase': 'working',
               'verifier': '1025',
             },
@@ -35,6 +46,8 @@ void main() {
       g.preparationComplete = true;
       (g.branches.single['sections'] as List).single['preparation_complete'] =
           true;
+      (g.branches.single['sections'] as List).single['preparation_version'] =
+          g.preparationVersion;
       for (var i = 0; i < 100; i++) {
         g.events.add(null);
       }
@@ -50,9 +63,9 @@ void main() {
     },
   );
   test(
-    'early blind counts stay offline; finish waits, but partial save and handoff work',
+    'partially uploaded product counts stay offline; finish waits, but partial save and handoff work',
     () async {
-      final g = Gateway()..preparationComplete = false;
+      final g = PartialUploadGateway()..preparationComplete = false;
       addTearDown(g.events.close);
       var c = VerificationController(g, '2026-12-10');
       await c.start();
@@ -108,13 +121,13 @@ void main() {
   );
 
   testWidgets(
-    'mobile scans before preparation upload and finish unlocks live without losing counts',
+    'mobile scans after partial preparation upload and finish unlocks live without losing counts',
     (t) async {
       t.view.physicalSize = const Size(390, 844);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final g = Gateway()..preparationComplete = false;
+      final g = PartialUploadGateway()..preparationComplete = false;
       addTearDown(g.events.close);
       final setup = VerificationController(g, '2026-12-10');
       await setup.start();

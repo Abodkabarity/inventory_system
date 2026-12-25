@@ -534,6 +534,21 @@ class _VerificationPageState extends State<VerificationPage>
     bool previouslyScanned = false,
   }) async {
     final token = c.claim;
+    try {
+      await c.requireProductUpload(p);
+    } on VerificationCountError catch (e) {
+      if (mounted) await showVerificationCountError(context, e.message);
+      return;
+    } catch (_) {
+      if (mounted) {
+        await showVerificationCountError(
+          context,
+          'Could not check this product. Please try again.',
+        );
+      }
+      return;
+    }
+    if (!mounted || token != c.claim || c.fenced || c.uncertain) return;
     Future<bool> saveCount(num qty) async {
       if (token != c.claim || c.fenced) {
         throw StateError('This scan is locked. Recover synchronization.');
@@ -858,7 +873,7 @@ class _VerificationPageState extends State<VerificationPage>
               ),
               SizedBox(height: 8),
               Text(
-                'Branches appear automatically after batch reservation is ready.',
+                'Scanning opens after the preparer uploads the first products.',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -896,7 +911,7 @@ class _VerificationPageState extends State<VerificationPage>
     final enabled =
         s['ready'] == true && (phase == 'available' || phase == 'stale');
     final label = s['ready'] != true
-        ? 'Reserving batches'
+        ? 'Waiting for preparation upload'
         : phase == 'completed'
         ? 'Scanning completed'
         : phase == 'working'

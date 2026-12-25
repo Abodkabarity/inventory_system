@@ -20,9 +20,9 @@ class DesktopVerificationGateway implements VerificationGateway {
   Map<String, dynamic> get comparison => {
     'preparation_complete': preparationComplete,
     'preparation_version': preparationVersion,
-    'prepared_counts': preparationComplete
-        ? {for (var i = 1; i <= 5; i++) 'P$i': preparedQty ?? countLimit}
-        : null,
+    'prepared_counts': {
+      for (var i = 1; i <= 5; i++) 'P$i': preparedQty ?? countLimit,
+    },
   };
   @override
   Stream<void> watch(String date) => const Stream.empty();
@@ -244,7 +244,7 @@ void main() {
     },
   );
   testWidgets(
-    'desktop can scan early, finish waits for authoritative full upload and unlocks live',
+    'desktop can scan partially uploaded products, finish waits for authoritative full upload and unlocks live',
     (t) async {
       t.view.physicalSize = const Size(1280, 900);
       t.view.devicePixelRatio = 1;
@@ -301,6 +301,7 @@ void main() {
       await saved.acquire('HRT Center', 'General', '1200');
       await saved.record(saved.products.single, '0001', 2);
       saved.dispose();
+      gateway.preparedQty = 1;
       final controller = VerificationController(gateway, '2026-12-10');
       await t.pumpWidget(
         MaterialApp(
@@ -397,7 +398,7 @@ void main() {
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
       for (final entry in {
-        'Reserving batches': const Color(0xffb3261e),
+        'Awaiting upload': const Color(0xffb3261e),
         'Scanning completed': const Color(0xff166534),
         'Reserved - Scanner B': const Color(0xffb45309),
       }.entries) {
@@ -438,7 +439,7 @@ void main() {
         t.getRect(find.text('Current work cycle')).bottom,
         lessThan(topBar.bottom),
       );
-      expect(t.getRect(find.text('Reserving')).bottom, lessThan(topBar.bottom));
+      expect(t.getRect(find.text('Pending')).bottom, lessThan(topBar.bottom));
       expect(
         t
             .getSize(
@@ -451,7 +452,7 @@ void main() {
         t
             .getSize(
               find.ancestor(
-                of: find.text('Reserving batches'),
+                of: find.text('Awaiting upload'),
                 matching: find.byWidgetPredicate((w) => w is OutlinedButton),
               ),
             )
@@ -467,9 +468,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Wrong product'), findsOneWidget);
       expect(
-        find.text(
-          "This product is not in this branch's order. Please check the product.",
-        ),
+        find.text("This product is not in this section's order. Please check."),
         findsOneWidget,
       );
       expect(

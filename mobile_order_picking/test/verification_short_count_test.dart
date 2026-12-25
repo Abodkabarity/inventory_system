@@ -96,7 +96,7 @@ void main() {
     },
   );
   test(
-    'early counting stays local; preparation upload refreshes reference without replacing counts',
+    'unuploaded counts are refused; preparation upload unlocks the same product',
     () async {
       final g = Gateway()
         ..countLimit = 2
@@ -105,17 +105,31 @@ void main() {
       final c = VerificationController(g, '2026-12-10');
       await c.start();
       await c.acquire('SAMA', 'General', '1025');
-      await c.record(
-        c.products.first,
-        '0001',
-        1,
-        reviewShort: (_) async {
-          fail('No final preparation yet');
-        },
+      await expectLater(
+        c.record(
+          c.products.first,
+          '0001',
+          1,
+          reviewShort: (_) async {
+            fail('No preparation uploaded yet');
+          },
+        ),
+        throwsA(isA<VerificationCountError>()),
       );
-      expect(c.quantity('P1'), 1);
+      expect(c.counts, isEmpty);
       g.preparationComplete = true;
       await c.heartbeat();
+      expect(
+        await c.record(
+          c.products.first,
+          '0001',
+          1,
+          reviewShort: (_) async {
+            fail('Count matches the uploaded preparation');
+          },
+        ),
+        true,
+      );
       expect(c.quantity('P1'), 1);
       final calls = g.calls.length;
       g.offline = true;

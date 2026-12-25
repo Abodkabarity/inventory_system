@@ -509,6 +509,36 @@ class VerificationController extends ChangeNotifier {
     }
   }
 
+  static const productNotUploaded =
+      'This product is not uploaded yet. Ask the preparer to upload it, then scan again.';
+
+  Future<void> requireProductUpload(BlindProduct product) async {
+    _requireCurrentCycle();
+    final originalClaim = claim;
+    if (originalClaim == null || fenced || uncertain) {
+      throw StateError('This scan is locked. Recover synchronization.');
+    }
+    if (_comparisonTask != null) await _comparisonTask;
+    if (!_hasPreparedReference ||
+        !(workspace?['prepared_counts'] as Map).containsKey(product.code)) {
+      try {
+        await _refreshComparison(duringSave: true);
+      } on PostgrestException {
+        rethrow;
+      } catch (_) {
+        throw const VerificationCountError(productNotUploaded);
+      }
+    }
+    if (_disposed || claim != originalClaim || fenced || uncertain) {
+      throw StateError('This scan is locked. Recover synchronization.');
+    }
+    _requireCurrentCycle();
+    final prepared = (workspace?['prepared_counts'] as Map?)?[product.code];
+    if (!_hasPreparedReference || prepared is! num || !prepared.isFinite) {
+      throw const VerificationCountError(productNotUploaded);
+    }
+  }
+
   Future<bool> record(
     BlindProduct product,
     String barcode,
@@ -533,6 +563,7 @@ class VerificationController extends ChangeNotifier {
     try {
       final originalClaim = claim;
       await _ensureCountLimits();
+      await requireProductUpload(product);
       if (claim != originalClaim || fenced || uncertain) {
         throw StateError('This scan is locked. Recover synchronization.');
       }
@@ -794,9 +825,12 @@ class VerificationController extends ChangeNotifier {
           'prepared_counts': null,
           'preparation_version': null,
         });
-        message = VerificationCountError.invalidQuantity;
+        final uploadNeeded = e.message == productNotUploaded;
+        message = uploadNeeded
+            ? productNotUploaded
+            : VerificationCountError.invalidQuantity;
         connected = true;
-        throw const VerificationCountError();
+        throw VerificationCountError(message);
       }
       if (e.code == 'PT425' && workspace?['pending']?['p_action'] == 'finish') {
         // A definitive early-finish refusal did not commit a receipt. Let the
