@@ -227,6 +227,38 @@ class AdditionalRoutingSettings {
     return List.unmodifiable(periods);
   }
 
+  /// Continuous outcomes across the Friday evening to Sunday order-day window.
+  /// Offsets here are calendar minutes since Monday at 00:00, in UAE time.
+  List<AdditionalCyclePeriod> weekendPeriods() {
+    const start = (DateTime.friday - 1) * cycleEnd + 17 * 60;
+    final periods = <AdditionalCyclePeriod>[];
+    for (var day = DateTime.friday; day <= DateTime.sunday; day++) {
+      final dayStart = (day - 1) * cycleEnd;
+      for (final period in cyclePeriods(day)) {
+        final end = dayStart + period.end;
+        if (end <= start) continue;
+        final from = (dayStart + period.start).clamp(start, end);
+        final previous = periods.lastOrNull;
+        if (previous != null &&
+            previous.end == from &&
+            previous.outcome == period.outcome &&
+            previous.message == period.message) {
+          periods[periods.length - 1] = AdditionalCyclePeriod(
+            previous.start,
+            end,
+            period.outcome,
+            period.message,
+          );
+        } else {
+          periods.add(
+            AdditionalCyclePeriod(from, end, period.outcome, period.message),
+          );
+        }
+      }
+    }
+    return List.unmodifiable(periods);
+  }
+
   bool directAt(DateTime instant, {bool nonFormulary = false}) {
     if (nonFormulary) return false;
     final orderClock = instant.toUtc().add(const Duration(hours: 7));

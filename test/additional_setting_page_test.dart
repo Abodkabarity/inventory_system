@@ -164,6 +164,39 @@ void main() {
     },
   );
 
+  testWidgets(
+    'weekend summary connects Friday and Saturday and shows the full Sunday closure',
+    (tester) async {
+      final repo = _Repository();
+      repo.current = repo.current
+          .withDay(
+            AdditionalDayRule(5, AdditionalRoutingMode.windows, const [
+              AdditionalTimeWindow(1200, 1440),
+            ]),
+          )
+          .withDay(AdditionalDayRule(6, AdditionalRoutingMode.direct))
+          .withDay(
+            AdditionalDayRule(
+              7,
+              AdditionalRoutingMode.closed,
+              const [],
+              const [],
+              'Store Closed Today',
+            ),
+          );
+      await _open(tester, repo);
+      final summary = find.byKey(const ValueKey('weekend-summary'));
+      Finder within(String value) =>
+          find.descendant(of: summary, matching: find.text(value));
+      expect(within('Direct to Store'), findsOneWidget);
+      expect(within('Friday 5:00 PM to Saturday 9:00 PM'), findsOneWidget);
+      expect(within('Closed'), findsOneWidget);
+      expect(within('Saturday 9:00 PM to Sunday 9:00 PM'), findsOneWidget);
+      expect(within('Store Closed Today'), findsOneWidget);
+      await _capture(tester, 'weekend-summary');
+    },
+  );
+
   testWidgets('header edit schedule opens the chosen day editor', (
     tester,
   ) async {
@@ -324,7 +357,10 @@ void main() {
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
-    expect(find.text('Saturday 21:00 → Sunday 21:00 · UAE'), findsOneWidget);
+    expect(
+      find.text('Saturday 21:00 → Sunday 21:00 · UAE'),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('mode-closed')));
     await tester.pumpAndSettle();
     final apply = find.byKey(const ValueKey('apply-day'));

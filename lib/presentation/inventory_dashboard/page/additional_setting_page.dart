@@ -308,6 +308,8 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                               padding: const EdgeInsets.only(bottom: 16),
                               child: _notice(_error!, Icons.info_outline),
                             ),
+                          _weekendSummary(),
+                          const SizedBox(height: 16),
                           _week(),
                           const SizedBox(height: 16),
                           Material(
@@ -515,6 +517,122 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
 
   static const _dayColumnWidth = 112.0;
   static const _actionsColumnWidth = 130.0;
+
+  Widget _weekendSummary() {
+    final periods = _draft!.weekendPeriods();
+    return Container(
+      key: const ValueKey('weekend-summary'),
+      padding: const EdgeInsets.fromLTRB(17, 14, 17, 15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              const Text(
+                'Weekend routing',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                _dirty ? 'Draft · UAE time' : 'UAE time',
+                style: const TextStyle(color: _muted, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          for (var i = 0; i < periods.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            _weekendRow(periods[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _weekendTime(int minute) {
+    final day =
+        AdditionalDayRule.names[minute ~/ AdditionalRoutingSettings.cycleEnd];
+    final clockHour = (minute % AdditionalRoutingSettings.cycleEnd) ~/ 60;
+    final hour = (clockHour + 11) % 12 + 1;
+    final mm = (minute % 60).toString().padLeft(2, '0');
+    return '$day $hour:$mm ${clockHour < 12 ? 'AM' : 'PM'}';
+  }
+
+  Widget _weekendRow(AdditionalCyclePeriod period) {
+    final outcome = period.outcome;
+    final range =
+        '${_weekendTime(period.start)} to ${_weekendTime(period.end)}';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color.lerp(outcome.background, Colors.white, .42),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final label = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(outcome.icon, size: 17, color: outcome.foreground),
+                const SizedBox(width: 6),
+                Text(
+                  outcome.title,
+                  style: TextStyle(
+                    color: outcome.foreground,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            );
+            final detail = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  range,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
+                ),
+                if (period.message case final message?)
+                  Text(
+                    message,
+                    style: TextStyle(color: outcome.foreground, fontSize: 12),
+                  ),
+              ],
+            );
+            if (box.maxWidth < 560) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [label, const SizedBox(height: 4), detail],
+              );
+            }
+            return Row(
+              children: [
+                SizedBox(width: 160, child: label),
+                Expanded(child: detail),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   Widget _week() => Container(
     decoration: BoxDecoration(
