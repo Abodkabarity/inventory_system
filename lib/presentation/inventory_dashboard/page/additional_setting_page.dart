@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/repositories/additional_routing_repository.dart';
+import '../../../data/repositories/additional_date_closure_repository.dart';
+import '../widgets/additional_date_closures_panel.dart';
 import '../../../domain/entities/additional_routing_settings.dart';
 import '../../widgets/dashboard_theme.dart';
 
@@ -21,8 +23,13 @@ const _palette = DashboardPalette(
 );
 
 class AdditionalSettingPage extends StatefulWidget {
-  const AdditionalSettingPage({super.key, this.repository});
+  const AdditionalSettingPage({
+    super.key,
+    this.repository,
+    this.dateClosuresRepository,
+  });
   final AdditionalRoutingRepository? repository;
+  final AdditionalDateClosureRepository? dateClosuresRepository;
   @override
   State<AdditionalSettingPage> createState() => _AdditionalSettingPageState();
 }
@@ -31,6 +38,11 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
   late final AdditionalRoutingRepository _repository =
       widget.repository ??
       SupabaseAdditionalRoutingRepository(Supabase.instance.client);
+  late final AdditionalDateClosureRepository? _dateClosuresRepository =
+      widget.dateClosuresRepository ??
+      (widget.repository == null
+          ? SupabaseAdditionalDateClosureRepository(Supabase.instance.client)
+          : null);
   AdditionalRoutingSettings? _saved, _draft;
   bool _loading = true, _saving = false;
   String? _error;
@@ -308,6 +320,11 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                               padding: const EdgeInsets.only(bottom: 16),
                               child: _notice(_error!, Icons.info_outline),
                             ),
+                          if (_dateClosuresRepository
+                              case final repository?) ...[
+                            AdditionalDateClosuresPanel(repository: repository),
+                            const SizedBox(height: 16),
+                          ],
                           _weekendSummary(),
                           const SizedBox(height: 16),
                           _week(),
