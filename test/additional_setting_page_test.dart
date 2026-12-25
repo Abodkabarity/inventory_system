@@ -157,9 +157,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save schedule'));
       await tester.pumpAndSettle();
-      expect(repo.current.days.first.directAt(1259), isTrue);
-      expect(repo.current.days.first.directAt(1260), isFalse);
-      expect(repo.current.days[5].mode, AdditionalRoutingMode.direct);
+      expect(repo.current.days.first.directAt(1439), isTrue);
+      expect(repo.current.days.first.directAt(1440), isFalse);
+      expect(repo.current.days[5].mode, AdditionalRoutingMode.windows);
       expect(repo.current.days[6].mode, AdditionalRoutingMode.approval);
     },
   );
@@ -259,45 +259,41 @@ void main() {
     expect(find.text('Saved schedule'), findsOneWidget);
     expect(repo.writes, 0);
   });
-  testWidgets(
-    'inline hours validate typed time, show duration and save midnight',
-    (tester) async {
-      final repo = _Repository();
-      await _open(tester, repo);
-      await tester.tap(find.byKey(const ValueKey('edit-1')));
-      await tester.pumpAndSettle();
+  testWidgets('inline hours validate typed time and save the order-day end', (
+    tester,
+  ) async {
+    final repo = _Repository();
+    await _open(tester, repo);
+    await tester.tap(find.byKey(const ValueKey('edit-1')));
+    await tester.pumpAndSettle();
 
-      final start = find.byKey(const ValueKey('store-start-0'));
-      final end = find.byKey(const ValueKey('store-end-0'));
-      final apply = find.byKey(const ValueKey('apply-day'));
-      expect(find.text('3h'), findsOneWidget);
-      await tester.enterText(end, '24:15');
-      await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(apply).onPressed, isNull);
-      expect(
-        find.textContaining('Enter a valid start and end'),
-        findsOneWidget,
-      );
+    final start = find.byKey(const ValueKey('store-start-0'));
+    final end = find.byKey(const ValueKey('store-end-0'));
+    final apply = find.byKey(const ValueKey('apply-day'));
+    expect(find.text('3h'), findsOneWidget);
+    await tester.enterText(end, '24:15');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    expect(find.textContaining('Enter a valid start and end'), findsOneWidget);
 
-      await tester.enterText(start, '1730');
-      await tester.enterText(end, '24:00');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pumpAndSettle();
-      expect(find.text('6h 30m'), findsOneWidget);
-      await _capture(tester, 'inline-hours-editor');
+    await tester.enterText(start, '1730');
+    await tester.enterText(end, '21:00');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('3h 30m'), findsOneWidget);
+    await _capture(tester, 'inline-hours-editor');
 
-      await tester.tap(apply);
-      await tester.pumpAndSettle();
-      expect(repo.writes, 0);
-      await tester.tap(find.byKey(const ValueKey('save-schedule')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save schedule'));
-      await tester.pumpAndSettle();
-      final period = repo.current.days.first.windows.single;
-      expect(period.start, 1050);
-      expect(period.end, 1440);
-    },
-  );
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(repo.writes, 0);
+    await tester.tap(find.byKey(const ValueKey('save-schedule')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save schedule'));
+    await tester.pumpAndSettle();
+    final period = repo.current.days.first.windows.single;
+    expect(period.start, 1230);
+    expect(period.end, 1440);
+  });
 
   testWidgets('overlapping window cannot be applied', (tester) async {
     final repo = _Repository();
@@ -328,6 +324,7 @@ void main() {
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
+    expect(find.text('Saturday 21:00 → Sunday 21:00 · UAE'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('mode-closed')));
     await tester.pumpAndSettle();
     final apply = find.byKey(const ValueKey('apply-day'));
@@ -352,6 +349,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save schedule'));
     await tester.pumpAndSettle();
+    expect(
+      repo.current.cyclePeriods(7).single.outcome,
+      AdditionalCycleOutcome.closed,
+    );
+    expect(repo.current.cyclePeriods(1).any((p) => p.message != null), isFalse);
+    await _capture(tester, 'sunday-closed-cycle');
     expect(repo.current.days[6].closureAt(0), 'Store Closed Today');
     expect(repo.current.days[6].closureAt(1439), 'Store Closed Today');
   });
@@ -365,6 +368,7 @@ void main() {
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Add closing hours'));
     await tester.tap(find.text('Add closing hours'));
     await tester.pumpAndSettle();
     final message = find.byKey(const ValueKey('branch-closure-message'));
@@ -383,10 +387,10 @@ void main() {
     await tester.tap(find.text('Save schedule'));
     await tester.pumpAndSettle();
     final saturday = repo.current.days[5];
-    expect(saturday.directAt(719), isTrue);
-    expect(saturday.closureAt(720), 'Store closed for lunch');
-    expect(saturday.directAt(720), isFalse);
-    expect(saturday.directAt(780), isTrue);
+    expect(saturday.directAt(899), isTrue);
+    expect(saturday.closureAt(900), 'Store closed for lunch');
+    expect(saturday.directAt(900), isFalse);
+    expect(saturday.directAt(960), isTrue);
   });
 
   testWidgets('narrow page and editor remain usable at increased text size', (

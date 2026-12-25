@@ -9,75 +9,81 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 Map<String, dynamic> routingFixture({int revision = 1}) => {
   'revision': revision,
   'timezone': 'Asia/Dubai',
+  'order_cycle_start': 1260,
   'updated_at': '2026-12-24T08:00:00Z',
   'updated_by_name': null,
   'schedule': List.generate(
     7,
     (i) => {
       'day': i + 1,
-      'mode': i == 5
-          ? 'direct'
-          : i == 6
-          ? 'approval'
-          : 'windows',
-      'windows': i < 5
-          ? [
-              {'start': 1020, 'end': 1200},
-            ]
-          : [],
+      'mode': i == 6 ? 'approval' : 'windows',
+      'windows': i == 6
+          ? []
+          : [
+              if (i == 5)
+                {'start': 180, 'end': 1440}
+              else
+                {'start': 1200, 'end': 1380},
+            ],
     },
   ),
 };
 
 void main() {
-  test('cycle merges across midnight and keeps distinct closing messages', () {
+  test('closing a full Sunday cycle affects its two calendar days only', () {
     final settings = AdditionalRoutingSettings.fromJson(routingFixture())
-        .withWeekdayCycle()
-        .withDay(
-          AdditionalDayRule(7, AdditionalRoutingMode.approval, const [], const [
-            AdditionalTimeWindow(1380, 1440),
-          ], 'Sunday closure'),
-        )
         .withDay(
           AdditionalDayRule(
-            1,
-            AdditionalRoutingMode.windows,
-            const [AdditionalTimeWindow(1020, 1260)],
-            const [AdditionalTimeWindow(0, 60)],
-            'Monday closure',
+            7,
+            AdditionalRoutingMode.closed,
+            const [],
+            const [],
+            'Store Closed Today',
           ),
         );
-    final monday = settings.cyclePeriods(1);
-    expect(monday.map((p) => (p.start, p.end, p.outcome, p.message)), [
-      (-180, -60, AdditionalCycleOutcome.approval, null),
-      (-60, 0, AdditionalCycleOutcome.closed, 'Sunday closure'),
-      (0, 60, AdditionalCycleOutcome.closed, 'Monday closure'),
-      (60, 1020, AdditionalCycleOutcome.approval, null),
-      (1020, 1260, AdditionalCycleOutcome.direct, null),
-    ]);
-    expect(settings.cyclePeriods(2).map((p) => (p.start, p.end)), [
-      (-180, 1020),
-      (1020, 1260),
-    ]);
+    final sunday = settings.cyclePeriods(7).single;
+    expect(
+      (sunday.start, sunday.end, sunday.outcome, sunday.message),
+      (-180, 1260, AdditionalCycleOutcome.closed, 'Store Closed Today'),
+    );
+    expect(settings.cyclePeriods(1).any((p) => p.message != null), isFalse);
+    expect(settings.cyclePeriods(6).any((p) => p.message != null), isFalse);
+    expect(
+      settings.directAt(DateTime.parse('2026-12-26T20:59:59+04:00')),
+      isTrue,
+    );
+    expect(
+      settings.directAt(DateTime.parse('2026-12-26T21:00:00+04:00')),
+      isFalse,
+    );
   });
 
-  test('default schedule matches all minutes of the week in UAE time', () {
-    final settings = AdditionalRoutingSettings.fromJson(routingFixture());
-    for (var day = 1; day <= 7; day++) {
-      for (var minute = 0; minute < 1440; minute++) {
-        final instant = DateTime.utc(
-          2026,
-          12,
-          21,
-        ).add(Duration(days: day - 1, minutes: minute - 240));
-        expect(
-          settings.directAt(instant),
-          day == 6 || (day <= 5 && minute >= 1020 && minute < 1200),
-          reason: '$day/$minute',
-        );
+  test(
+    'default unclosed schedule matches original routing across the week',
+    () {
+      final base = AdditionalRoutingSettings.fromJson(routingFixture());
+      final settings = base.withDay(
+        AdditionalDayRule(7, AdditionalRoutingMode.windows, const [
+          AdditionalTimeWindow(0, 180),
+        ]),
+      );
+      for (var day = 1; day <= 7; day++) {
+        for (var minute = 0; minute < 1440; minute++) {
+          final instant = DateTime.utc(
+            2026,
+            12,
+            21,
+          ).add(Duration(days: day - 1, minutes: minute - 240));
+          expect(
+            settings.directAt(instant),
+            day == 6 || (day <= 5 && minute >= 1020 && minute < 1200),
+            reason: '$day/$minute',
+          );
+        }
       }
-    }
-  });
+    },
+  );
+
   test('NON FORMULARY always needs approval', () {
     final settings = AdditionalRoutingSettings.fromJson(routingFixture());
     expect(
@@ -88,34 +94,21 @@ void main() {
       isFalse,
     );
   });
-  test('custom Sunday windows, end exclusivity and midnight', () {
+  test('Sunday periods may span midnight and 21:00 starts Monday', () {
     final settings = AdditionalRoutingSettings.fromJson(routingFixture())
         .withDay(
           AdditionalDayRule(7, AdditionalRoutingMode.windows, const [
-            AdditionalTimeWindow(0, 120),
-            AdditionalTimeWindow(1200, 1440),
+            AdditionalTimeWindow(120, 300),
+            AdditionalTimeWindow(1380, 1440),
           ]),
         );
-    expect(
-      settings.directAt(DateTime.parse('2026-12-27T00:00:00+04:00')),
-      isTrue,
-    );
-    expect(
-      settings.directAt(DateTime.parse('2026-12-27T01:59:59+04:00')),
-      isTrue,
-    );
-    expect(
-      settings.directAt(DateTime.parse('2026-12-27T02:00:00+04:00')),
-      isFalse,
-    );
-    expect(
-      settings.directAt(DateTime.parse('2026-12-27T23:59:59+04:00')),
-      isTrue,
-    );
-    expect(
-      settings.directAt(DateTime.parse('2026-12-28T00:00:00+04:00')),
-      isFalse,
-    );
+    bool at(String date) => settings.directAt(DateTime.parse(date));
+    expect(at('2026-12-26T22:59:59+04:00'), isFalse);
+    expect(at('2026-12-26T23:00:00+04:00'), isTrue);
+    expect(at('2026-12-27T00:00:00+04:00'), isTrue);
+    expect(at('2026-12-27T02:00:00+04:00'), isFalse);
+    expect(at('2026-12-27T20:59:59+04:00'), isTrue);
+    expect(at('2026-12-27T21:00:00+04:00'), isFalse);
   });
   test('rejects overlapping, overnight, empty and out-of-range windows', () {
     for (final windows in <List<AdditionalTimeWindow>>[
@@ -168,7 +161,7 @@ void main() {
     final original = AdditionalRoutingSettings.fromJson(routingFixture());
     final edited = original.withDay(original.days[5].forDay(7));
     expect(original.days[6].mode, AdditionalRoutingMode.approval);
-    expect(edited.days[6].mode, AdditionalRoutingMode.direct);
+    expect(edited.days[6].mode, AdditionalRoutingMode.windows);
     expect(edited.sameSchedule(original), isFalse);
     expect(() => original.days.clear(), throwsUnsupportedError);
   });
@@ -194,8 +187,8 @@ void main() {
       final first = await repo.load();
       final next = await repo.save(first);
       expect(calls.map((r) => r.url.path), [
-        '/rest/v1/rpc/get_additional_routing_settings',
-        '/rest/v1/rpc/save_additional_routing_settings',
+        '/rest/v1/rpc/get_additional_order_day_settings',
+        '/rest/v1/rpc/save_additional_order_day_settings',
       ]);
       final body = jsonDecode(calls.last.body);
       expect(body['p_expected_revision'], 1);

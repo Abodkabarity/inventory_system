@@ -14,7 +14,7 @@ class SupabaseAdditionalRoutingRepository
   Future<AdditionalRoutingSettings> load() async =>
       AdditionalRoutingSettings.fromJson(
         Map<String, dynamic>.from(
-          await client.rpc('get_additional_routing_settings'),
+          await client.rpc('get_additional_order_day_settings'),
         ),
       );
   @override
@@ -23,7 +23,7 @@ class SupabaseAdditionalRoutingRepository
   ) async {
     if (settings.error != null) throw FormatException(settings.error!);
     final data = await client.rpc(
-      'save_additional_routing_settings',
+      'save_additional_order_day_settings',
       params: {
         'p_expected_revision': settings.revision,
         'p_schedule': settings.schedule,

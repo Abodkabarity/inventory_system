@@ -131,7 +131,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
     );
     if (!await _confirm(
       'Save routing schedule?',
-      '${changes.map((d) => '${d.name} — ${d.summary}${d.closedWindows.isEmpty ? '' : ' · Closed ${d.closedWindows.map((w) => '${minuteLabel(w.start)}–${minuteLabel(w.end)}').join(', ')}'}').join('\n\n')}\n\nApplies immediately to new branch requests when submitted. Existing requests keep their status. NON FORMULARY still requires Inventory approval.',
+      '${changes.map((d) => '${d.name} — ${d.summary}${d.closedWindows.isEmpty ? '' : ' · Closed ${d.closedWindows.map((w) => '${AdditionalRoutingSettings.clockLabel(w.start)}–${AdditionalRoutingSettings.clockLabel(w.end)}').join(', ')}'}').join('\n\n')}\n\nApplies immediately to new branch requests when submitted. Existing requests keep their status. NON FORMULARY still requires Inventory approval.',
       'Save schedule',
     )) {
       return;
@@ -597,7 +597,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 14, 20, 15),
               child: Text(
-                'UAE time. Edit changes the calendar day’s hours. NON FORMULARY requests need Inventory approval during open hours.',
+                'Edit changes the full order day, from 21:00 the previous evening to 21:00 on the listed day. NON FORMULARY needs Inventory approval during open hours.',
                 style: TextStyle(color: _muted, fontSize: 11),
               ),
             ),
@@ -682,10 +682,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
           runSpacing: 6,
           children: [
             for (final period in periods)
-              _PeriodChip(
-                time: periods.length == 1 ? 'Full cycle' : _rangeLabel(period),
-                outcome: period.outcome,
-              ),
+              _PeriodChip(time: _rangeLabel(period), outcome: period.outcome),
           ],
         ),
         ...notes,
@@ -735,8 +732,9 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
 
   Widget _inspector() {
     final day = _draft!.days[_previewDay - 1];
-    final closure = day.closureAt(_previewMinute);
-    final direct = !_nonFormulary && day.directAt(_previewMinute);
+    final offset = AdditionalRoutingSettings.fromClock(_previewMinute);
+    final closure = day.closureAt(offset);
+    final direct = !_nonFormulary && day.directAt(offset);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -809,7 +807,9 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                   }
                 },
                 icon: const Icon(Icons.schedule, size: 18),
-                label: Text('${minuteLabel(_previewMinute)}  UAE'),
+                label: Text(
+                  '${minuteLabel(_previewMinute)} UAE · ${_previewMinute >= AdditionalRoutingSettings.cycleStart ? 'Previous day' : 'Order day'}',
+                ),
               ),
               const SizedBox(height: 8),
               Material(
@@ -1346,26 +1346,29 @@ class _PeriodChip extends StatelessWidget {
 
 class _EditableHours {
   _EditableHours(AdditionalTimeWindow window)
-    : start = minuteLabel(window.start),
-      end = minuteLabel(window.end);
+    : start = AdditionalRoutingSettings.clockLabel(window.start),
+      end = AdditionalRoutingSettings.clockLabel(window.end);
 
   String start;
   String end;
 
   static final _clock = RegExp(r'^([0-9]{1,2}):?([0-9]{2})$');
 
-  static int? _parse(String text, {required bool allowMidnight}) {
+  static int? _parse(String text, {required bool end}) {
     final match = _clock.firstMatch(text.trim());
     if (match == null) return null;
     final hour = int.parse(match[1]!);
     final minute = int.parse(match[2]!);
-    if (allowMidnight && hour == 24 && minute == 0) return 1440;
-    return hour < 24 && minute < 60 ? hour * 60 + minute : null;
+    if (hour == 24 && minute == 0) {
+      return AdditionalRoutingSettings.fromClock(0, end: end);
+    }
+    if (hour >= 24 || minute >= 60) return null;
+    return AdditionalRoutingSettings.fromClock(hour * 60 + minute, end: end);
   }
 
   AdditionalTimeWindow? get window {
-    final from = _parse(start, allowMidnight: false);
-    final until = _parse(end, allowMidnight: true);
+    final from = _parse(start, end: false);
+    final until = _parse(end, end: true);
     return from == null || until == null
         ? null
         : AdditionalTimeWindow(from, until);
@@ -1382,6 +1385,7 @@ class _DayEditor extends StatefulWidget {
 
 class _DayEditorState extends State<_DayEditor> {
   late var _mode = widget.day.mode;
+  String get _previousDay => AdditionalDayRule.names[(widget.day.day + 5) % 7];
   late final _windows = widget.day.windows.map(_EditableHours.new).toList();
   late final _closed = widget.day.closedWindows
       .map(_EditableHours.new)
@@ -1428,7 +1432,7 @@ class _DayEditorState extends State<_DayEditor> {
           _EditableHours(
             const AdditionalTimeWindow(
               AdditionalRoutingSettings.storeStart,
-              AdditionalRoutingSettings.cycleStart,
+              AdditionalRoutingSettings.cycleEnd,
             ),
           ),
         );
@@ -1447,14 +1451,14 @@ class _DayEditorState extends State<_DayEditor> {
             (
               AdditionalRoutingMode.approval,
               'Inventory approval',
-              'Approval required all day',
+              'Approval required for the order day',
               Icons.fact_check_outlined,
               Color(0xFF8C560B),
             ),
             (
               AdditionalRoutingMode.direct,
               'Direct to Store',
-              'Send directly all day',
+              'Send directly for the order day',
               Icons.local_shipping_outlined,
               Color(0xFF087161),
             ),
@@ -1467,7 +1471,7 @@ class _DayEditorState extends State<_DayEditor> {
             ),
             (
               AdditionalRoutingMode.closed,
-              'Closed all day',
+              'Close the full order day',
               'Block branch Additional Orders',
               Icons.lock_outline,
               Color(0xFF9A2E2B),
@@ -1558,6 +1562,10 @@ class _DayEditorState extends State<_DayEditor> {
     required int index,
   }) {
     final name = end ? 'End' : 'Start';
+    final offset = _EditableHours._parse(
+      end ? period.end : period.start,
+      end: end,
+    );
     final color = const Color(0xFFCDD9E8);
     return TextFormField(
       key: ValueKey(
@@ -1584,6 +1592,12 @@ class _DayEditorState extends State<_DayEditor> {
       decoration: InputDecoration(
         labelText: compact ? name : null,
         hintText: 'HH:MM',
+        helperText: offset == null
+            ? ' '
+            : offset < 180
+            ? _previousDay
+            : widget.day.name,
+        helperStyle: const TextStyle(color: _muted, fontSize: 10),
         hintStyle: const TextStyle(
           color: _muted,
           fontSize: 12,
@@ -1819,8 +1833,8 @@ class _DayEditorState extends State<_DayEditor> {
                           () => periods.add(
                             _EditableHours(
                               closing
-                                  ? const AdditionalTimeWindow(720, 780)
-                                  : const AdditionalTimeWindow(540, 720),
+                                  ? const AdditionalTimeWindow(900, 960)
+                                  : const AdditionalTimeWindow(720, 900),
                             ),
                           ),
                         ),
@@ -1913,8 +1927,8 @@ class _DayEditorState extends State<_DayEditor> {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        const Text(
-                          'Calendar-day hours · UAE time',
+                        Text(
+                          '$_previousDay 21:00 → ${widget.day.name} 21:00 · UAE',
                           style: TextStyle(
                             color: Color(0xFFE1ECFB),
                             fontSize: 12,
@@ -1972,7 +1986,7 @@ class _DayEditorState extends State<_DayEditor> {
                         ? 'Branch closure'
                         : 'Closing hours',
                     description: _mode == AdditionalRoutingMode.closed
-                        ? 'Branches cannot place Additional Orders on this day.'
+                        ? 'Branches cannot place Additional Orders from $_previousDay at 21:00 until ${widget.day.name} at 21:00.'
                         : 'Branches cannot add or send requests during these periods.',
                     tone: AdditionalCycleOutcome.closed,
                     periods: _mode == AdditionalRoutingMode.closed
@@ -1985,7 +1999,7 @@ class _DayEditorState extends State<_DayEditor> {
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text(
-                        'UAE time · Use 24:00 to end at midnight.',
+                        'UAE time · 21:00 as a start means the previous evening. 21:00 as an end means the listed day.',
                         style: TextStyle(color: _muted, fontSize: 11),
                       ),
                     ),

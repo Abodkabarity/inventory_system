@@ -48,9 +48,10 @@ class AdditionalDayRule {
               windows.any((w) => minute >= w.start && minute < w.end));
 
   String get summary => switch (mode) {
-    AdditionalRoutingMode.approval => 'Inventory approval all day',
-    AdditionalRoutingMode.direct => 'Direct to Store all day',
-    AdditionalRoutingMode.closed => 'Closed all day',
+    AdditionalRoutingMode.approval =>
+      'Inventory approval for the full order day',
+    AdditionalRoutingMode.direct => 'Direct to Store for the full order day',
+    AdditionalRoutingMode.closed => 'Closed for the full order day',
     AdditionalRoutingMode.windows => 'Direct to Store during selected hours',
   };
 
@@ -79,7 +80,7 @@ class AdditionalDayRule {
     for (var i = 0; i < sorted.length; i++) {
       final w = sorted[i];
       if (w.start < 0 || w.end > 1440 || w.start >= w.end) {
-        return 'End time must be after start time. Split overnight periods across two days.';
+        return 'End time must follow start time within this 21:00 to 21:00 order day.';
       }
       if (i > 0 && w.start < sorted[i - 1].end) {
         return 'Time windows must not overlap.';
@@ -158,8 +159,18 @@ class AdditionalRoutingSettings {
         days: days.map((d) => d.day == day.day ? day : d).toList(),
       );
   static const cycleStart = 21 * 60;
-  static const storeStart = 17 * 60;
-  static const _dayLength = 24 * 60;
+  static const cycleEnd = 24 * 60;
+  static const storeStart = 20 * 60;
+  static const _midnightOffset = cycleEnd - cycleStart;
+
+  // Stored minutes are elapsed since 21:00 on the previous calendar day.
+  static int fromClock(int minute, {bool end = false}) =>
+      end && minute == cycleStart
+      ? cycleEnd
+      : (minute + _midnightOffset) % cycleEnd;
+
+  static String clockLabel(int offset) =>
+      minuteLabel((offset + cycleStart) % cycleEnd);
 
   AdditionalRoutingSettings withWeekdayCycle() {
     var result = this;
@@ -172,7 +183,7 @@ class AdditionalRoutingSettings {
         AdditionalDayRule(
           day.day,
           AdditionalRoutingMode.windows,
-          const [AdditionalTimeWindow(storeStart, cycleStart)],
+          const [AdditionalTimeWindow(storeStart, cycleEnd)],
           day.closedWindows,
           day.closedMessage,
         ),
@@ -181,50 +192,36 @@ class AdditionalRoutingSettings {
     return result;
   }
 
-  /// Returns actual outcomes for the 9 PM to 9 PM cycle that ends on [day].
-  /// A matching outcome on either side of midnight is shown as one period.
+  /// Returns the selected order day's outcomes formatted on the visual clock.
   List<AdditionalCyclePeriod> cyclePeriods(int day) {
-    final previous = days.firstWhere(
-      (rule) => rule.day == (day == 1 ? 7 : day - 1),
-    );
-    final current = days.firstWhere((rule) => rule.day == day);
+    final rule = days.firstWhere((rule) => rule.day == day);
+    final boundaries = {
+      0,
+      cycleEnd,
+      for (final window in [...rule.windows, ...rule.closedWindows]) ...[
+        window.start,
+        window.end,
+      ],
+    }.toList()..sort();
     final periods = <AdditionalCyclePeriod>[];
-    for (final (rule, offset, start, end) in [
-      (previous, -_dayLength, cycleStart, _dayLength),
-      (current, 0, 0, cycleStart),
-    ]) {
-      final boundaries = {start, end};
-      for (final window in [...rule.windows, ...rule.closedWindows]) {
-        if (window.start > start && window.start < end) {
-          boundaries.add(window.start);
-        }
-        if (window.end > start && window.end < end) boundaries.add(window.end);
-      }
-      final minutes = boundaries.toList()..sort();
-      for (var i = 0; i < minutes.length - 1; i++) {
-        final minute = minutes[i];
-        final message = rule.closureAt(minute);
-        final outcome = message != null
-            ? AdditionalCycleOutcome.closed
-            : rule.directAt(minute)
-            ? AdditionalCycleOutcome.direct
-            : AdditionalCycleOutcome.approval;
-        final next = AdditionalCyclePeriod(
-          minute + offset,
-          minutes[i + 1] + offset,
-          outcome,
-          message,
+    for (var i = 0; i < boundaries.length - 1; i++) {
+      final start = boundaries[i];
+      final end = boundaries[i + 1] - _midnightOffset;
+      final message = rule.closureAt(start);
+      final outcome = message != null
+          ? AdditionalCycleOutcome.closed
+          : rule.directAt(start)
+          ? AdditionalCycleOutcome.direct
+          : AdditionalCycleOutcome.approval;
+      if (periods.isNotEmpty &&
+          periods.last.outcome == outcome &&
+          periods.last.message == message) {
+        final last = periods.removeLast();
+        periods.add(AdditionalCyclePeriod(last.start, end, outcome, message));
+      } else {
+        periods.add(
+          AdditionalCyclePeriod(start - _midnightOffset, end, outcome, message),
         );
-        if (periods.isNotEmpty &&
-            periods.last.outcome == next.outcome &&
-            periods.last.message == next.message) {
-          final last = periods.removeLast();
-          periods.add(
-            AdditionalCyclePeriod(last.start, next.end, outcome, message),
-          );
-        } else {
-          periods.add(next);
-        }
       }
     }
     return List.unmodifiable(periods);
@@ -232,15 +229,16 @@ class AdditionalRoutingSettings {
 
   bool directAt(DateTime instant, {bool nonFormulary = false}) {
     if (nonFormulary) return false;
-    final dubai = instant.toUtc().add(const Duration(hours: 4));
+    final orderClock = instant.toUtc().add(const Duration(hours: 7));
     return days
-        .firstWhere((d) => d.day == dubai.weekday)
-        .directAt(dubai.hour * 60 + dubai.minute);
+        .firstWhere((day) => day.day == orderClock.weekday)
+        .directAt(orderClock.hour * 60 + orderClock.minute);
   }
 
   factory AdditionalRoutingSettings.fromJson(Map<String, dynamic> json) {
-    if (json['timezone'] != 'Asia/Dubai') {
-      throw const FormatException('Unsupported schedule timezone');
+    if (json['timezone'] != 'Asia/Dubai' ||
+        json['order_cycle_start'] != cycleStart) {
+      throw const FormatException('Unsupported order-day schedule');
     }
     final result = AdditionalRoutingSettings(
       revision: json['revision'] as int,
