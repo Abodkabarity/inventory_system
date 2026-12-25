@@ -93,6 +93,7 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
 
   static const Set<InventoryPageType> _configurationPages = {
     InventoryPageType.branchSetting,
+    InventoryPageType.additionalSetting,
     InventoryPageType.appUpdates,
   };
 
@@ -574,6 +575,15 @@ class _InventoryDrawerState extends State<InventoryDrawer> {
                           title: 'Branch Setting',
                           nested: true,
                         ),
+                        if (widget.viewPage == null && !widget.categoryOnly)
+                          _menuItem(
+                            context: context,
+                            state: state,
+                            page: InventoryPageType.additionalSetting,
+                            icon: Icons.schedule_rounded,
+                            title: 'Additional Setting',
+                            nested: true,
+                          ),
                         if (widget.viewPage == null && !widget.categoryOnly)
                           StoreAppReleaseAccess(
                             builder: (_) => _menuItem(

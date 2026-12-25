@@ -689,36 +689,70 @@ class BranchOrdersActions {
     final bloc = context.read<OrdersBloc>();
 
     final latestState = bloc.state;
-    showDialog(
+    final existingDraft = latestState.additionalEdits[itemCode];
+    final isNewRequest = existingDraft == null;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final loadingRoute = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const AlertDialog(
         content: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.primaryColor,
-              ),
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
             SizedBox(width: 16),
-            Text('Loading...'),
+            Expanded(child: Text('Checking Additional Order availability…')),
           ],
         ),
       ),
     );
-    final existingDraft = latestState.additionalEdits[itemCode];
-
-    final isNewRequest = existingDraft == null;
-
-    final currentCount = await bloc.repo.fetchAdditionalRequestsCount(
-      runDate: latestState.runDate,
-      branchName: latestState.branchName,
-    );
-    Navigator.of(context, rootNavigator: true).pop();
+    unawaited(navigator.push(loadingRoute));
+    String? closure;
+    int? currentCount;
+    try {
+      closure = await bloc.repo.fetchAdditionalClosure();
+      if (closure == null) {
+        currentCount = await bloc.repo.fetchAdditionalRequestsCount(
+          runDate: latestState.runDate,
+          branchName: latestState.branchName,
+        );
+      }
+    } catch (_) {
+      // A failed check must not be mistaken for an open schedule.
+    } finally {
+      if (navigator.mounted && loadingRoute.isActive) {
+        navigator.removeRoute(loadingRoute);
+      }
+    }
+    if (!context.mounted) return;
+    if (closure != null || currentCount == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: Colors.white,
+          icon: Icon(closure == null ? Icons.info_outline : Icons.lock_outline),
+          title: Text(
+            closure == null
+                ? 'Availability unavailable'
+                : 'Additional Orders closed',
+          ),
+          content: Text(
+            closure ?? 'Could not check availability. Please try again.',
+          ),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.black),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     final limitReached = currentCount >= latestState.additionalOrderLimit;
 
     if (isNewRequest && limitReached) {

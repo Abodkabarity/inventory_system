@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/inventory_page.dart';
 import '../../widgets/retained_page_stack.dart';
 
-/// Keeps Overview, Branch Setting and the APK upload after their first visit. Other pages close
+/// Keeps Overview, configuration pages and the APK upload after their first visit. Other pages close
 /// normally when leaving them, including pages with their own access gates.
 class InventoryOverviewStack extends StatefulWidget {
   const InventoryOverviewStack({
@@ -23,7 +23,8 @@ class _InventoryOverviewStackState extends State<InventoryOverviewStack> {
   final _configuration = <InventoryPageType, Widget>{};
 
   Widget _buildPage(BuildContext context, InventoryPageType page) {
-    if (page == InventoryPageType.branchSetting ||
+    if (page == InventoryPageType.additionalSetting ||
+        page == InventoryPageType.branchSetting ||
         page == InventoryPageType.appUpdates) {
       // The dashboard's existing builder uses its currently selected page.
       if (widget.selectedPage == page) {
@@ -39,9 +40,11 @@ class _InventoryOverviewStackState extends State<InventoryOverviewStack> {
     pages: [
       InventoryPageType.stockManagement,
       InventoryPageType.branchSetting,
+      InventoryPageType.additionalSetting,
       InventoryPageType.appUpdates,
       if (widget.selectedPage != InventoryPageType.stockManagement &&
           widget.selectedPage != InventoryPageType.branchSetting &&
+          widget.selectedPage != InventoryPageType.additionalSetting &&
           widget.selectedPage != InventoryPageType.appUpdates)
         widget.selectedPage,
     ],

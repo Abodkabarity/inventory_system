@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:stream_transform/stream_transform.dart';
 import 'package:uuid/uuid.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../../../core/utils/excel_exporter.dart';
 import '../../../../core/config/data_batch_config.dart';
@@ -1339,6 +1340,11 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
     );
 
     try {
+      final closure = await repo.fetchAdditionalClosure();
+      if (closure != null) {
+        emit(state.copyWith(status: OrdersStatus.failure, error: closure));
+        return;
+      }
       final nowIso = DateTime.now().toIso8601String();
 
       const uuid = Uuid();
@@ -1435,7 +1441,10 @@ class OrdersBloc extends Bloc<OrdersEvent, OrdersState> {
         ),
       );
     } catch (err) {
-      emit(state.copyWith(status: OrdersStatus.failure, error: err.toString()));
+      final message = err is PostgrestException && err.code == 'PT423'
+          ? err.message
+          : err.toString();
+      emit(state.copyWith(status: OrdersStatus.failure, error: message));
     }
   }
 

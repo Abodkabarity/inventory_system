@@ -19,6 +19,8 @@ abstract class OrdersRepository {
     int batchSize,
     void Function(int loaded)? onProgress,
   });
+  Future<String?> fetchAdditionalClosure();
+
   Future<int> fetchAdditionalRequestsCount({
     required String runDate,
     required String branchName,

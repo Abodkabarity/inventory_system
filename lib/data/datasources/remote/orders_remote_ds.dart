@@ -11,6 +11,9 @@ class OrdersRemoteDs {
   late final submission = OrderSubmissionRemoteDs(client);
   bool _additionalRequestRpcSupportsPrintMetadata = true;
 
+  Future<String?> fetchAdditionalClosure() async =>
+      await client.rpc('get_branch_additional_closure') as String?;
+
   Future<int> countOrders({
     required String runDate,
     required String branchName,
@@ -363,7 +366,8 @@ total_sales_last_90_days,
       try {
         await client.rpc('create_additional_request', params: printParams);
         return;
-      } catch (_) {
+      } catch (error) {
+        if (error is PostgrestException && error.code == 'PT423') rethrow;
         _additionalRequestRpcSupportsPrintMetadata = false;
       }
     }

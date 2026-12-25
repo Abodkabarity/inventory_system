@@ -99,6 +99,9 @@ class OrdersRepositoryImpl implements OrdersRepository {
   }
 
   @override
+  Future<String?> fetchAdditionalClosure() => remote.fetchAdditionalClosure();
+
+  @override
   Future<int> fetchAdditionalRequestsCount({
     required String runDate,
     required String branchName,

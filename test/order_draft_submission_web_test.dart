@@ -50,6 +50,15 @@ class _Repo implements OrdersRepository {
   bool failSubmit = false, failReset = false, failReload = false;
   int calls = 0, resets = 0;
   Completer<void>? gate;
+  String? closure;
+  int closureReads = 0;
+
+  @override
+  Future<String?> fetchAdditionalClosure() async {
+    closureReads++;
+    return closure;
+  }
+
   @override
   Future<OrderSubmissionSnapshot> prepareOrderSubmission({
     required String runDate,
@@ -92,7 +101,10 @@ class _Repo implements OrdersRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-OrdersBloc _makeBloc(_Repo repo) => OrdersBloc(
+OrdersBloc _makeBloc(
+  _Repo repo, {
+  Map<String, AdditionalRequestEdit> drafts = const {},
+}) => OrdersBloc(
   initialState:
       OrdersState.initial(
         runDate: '2026-12-11',
@@ -101,6 +113,7 @@ OrdersBloc _makeBloc(_Repo repo) => OrdersBloc(
         rows: [row('1')],
         viewRows: [row('1')],
         finalEdits: const {},
+        additionalEdits: drafts,
         status: OrdersStatus.ready,
       ),
   fetchOrdersAll: FetchOrdersAll(repo),
@@ -108,6 +121,71 @@ OrdersBloc _makeBloc(_Repo repo) => OrdersBloc(
 );
 
 void main() {
+  testWidgets(
+    'closed branch sees the custom message instead of the Add panel',
+    (tester) async {
+      final repo = _Repo()..closure = 'Store Closed Today';
+      final bloc = _makeBloc(repo);
+      addTearDown(bloc.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider.value(
+            value: bloc,
+            child: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => BranchOrdersActions.openAdditionalSidePanel(
+                    context: context,
+                    state: bloc.state,
+                    row: row('1'),
+                  ),
+                  child: const Text('Add Additional'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Add Additional'));
+      await tester.pumpAndSettle();
+      expect(find.text('Additional Orders closed'), findsOneWidget);
+      expect(find.text('Store Closed Today'), findsOneWidget);
+      expect(repo.closureReads, 1);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Store Closed Today'), findsNothing);
+    },
+  );
+
+  test(
+    'send rechecks closure and keeps the draft when the branch is closed',
+    () async {
+      final repo = _Repo()..closure = 'Store closed for lunch';
+      final bloc = _makeBloc(
+        repo,
+        drafts: const {
+          'LOST': AdditionalRequestEdit(
+            id: 'draft',
+            itemCode: 'LOST',
+            itemName: 'Saved product',
+            requestQty: 1,
+            reason: 'test',
+            isUrgent: false,
+          ),
+        },
+      );
+      addTearDown(bloc.close);
+      final failure = bloc.stream.firstWhere(
+        (s) => s.status == OrdersStatus.failure,
+      );
+      bloc.add(const OrdersSendAdditionalRequestsPressed(zone: 'Zone'));
+      final result = await failure;
+      expect(result.error, 'Store closed for lunch');
+      expect(result.additionalEdits.keys, ['LOST']);
+      expect(repo.closureReads, 1);
+    },
+  );
+
   test(
     'Clear all cancels server drafts even when local map is empty',
     () async {
