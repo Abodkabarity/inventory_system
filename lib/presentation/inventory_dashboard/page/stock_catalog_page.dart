@@ -1,7 +1,7 @@
 import '../../../core/utils/stock_excel_export.dart';
 import '../../widgets/inventory_dropdown.dart';
 import 'dart:async';
-import '../../../data/datasources/remote/upp_tibah_refill_remote_ds.dart';
+import '../../../data/datasources/remote/stock_overview_shortage_remote_ds.dart';
 import '../../../domain/entities/upp_tibah_refill.dart';
 import '../../../domain/entities/stock_refill_shortages.dart';
 import 'package:flutter/material.dart';
@@ -102,13 +102,12 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     super.initState();
     _source =
         widget.dataSource ?? StockCatalogRemoteDs(Supabase.instance.client);
-    if (!widget.readOnly) {
-      _shortageSource =
-          widget.shortageSource ??
-          (widget.dataSource == null
-              ? TibahRefillRemoteDs(Supabase.instance.client)
-              : null);
-    }
+    final source = _source;
+    _shortageSource =
+        widget.shortageSource ??
+        (source is StockCatalogRemoteDs
+            ? StockOverviewShortageRemoteDs(source.client)
+            : null);
     if (widget.dataSource == null) {
       unawaited(StoreBranchIdentityRegistry.load(Supabase.instance.client));
     }

@@ -264,7 +264,7 @@ void main() {
   );
 
   testWidgets(
-    'read-only scoped workspaces do not request Inventory refill data',
+    'read-only workspaces show shortage and HAAD without enabling writes',
     (tester) async {
       final refill = RefillSource();
       await catalog.app(
@@ -275,9 +275,20 @@ void main() {
           readOnly: true,
         ),
       );
-      expect(refill.calls, 0);
+      expect(refill.calls, 1);
       final grid = tester.widget<SfDataGrid>(find.byType(SfDataGrid));
-      expect(grid.columns.any((c) => c.columnName == 'shortage_qty'), isFalse);
+      expect(grid.columns.any((c) => c.columnName == 'shortage_qty'), isTrue);
+      expect(grid.columns.any((c) => c.columnName == 'haad_code'), isTrue);
+      expect(find.text('Rebuild'), findsNothing);
+      final catalogGrid = tester.widget<StockCatalogGrid>(
+        find.byType(StockCatalogGrid),
+      );
+      final item = catalogGrid.items.singleWhere((i) => i.code.endsWith('-0'));
+      expect(catalogExportRow(item)['UPP Shortage QTY'], 1234.5);
+      expect(catalogExportRow(item)['HAAD Code'], item.text('haad_code'));
+      catalogGrid.onOpen(item);
+      await tester.pumpAndSettle();
+      expect(find.byType(StockShortageSummary), findsOneWidget);
     },
   );
 
