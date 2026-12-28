@@ -58,35 +58,58 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
         ? this as StockCatalogRemoteDs
         : null;
     final generation = remote?._memory.generation;
-    final overview = await fetchPage(const StockCatalogQuery(limit: 1));
-    if (isCancelled?.call() ?? false) throw StateError('Stock load cancelled');
+    void checkActive() {
+      if (isCancelled?.call() ?? false) {
+        throw StateError('Stock load cancelled');
+      }
+      remote?._memory.checkGeneration(generation!);
+    }
+
+    checkActive();
+    final header = fetchPage(const StockCatalogQuery(limit: 1));
+    Future<StockCatalogRegisterBatch>? pending;
+    // The global register is independently authorized. Zone batches require
+    // the header's version, and a warm register may need no batches at all.
+    if (remote != null &&
+        !remote.hasScopedBranchMetadata &&
+        remote._memory.previewRegister == null) {
+      pending = fetchRegisterBatch(0);
+      // Observe early failures even if the header fails or the page is closed.
+      // Awaiting the original future below still propagates its error.
+      pending.ignore();
+    }
+    final overview = await header;
+    checkActive();
     if (remote != null) {
-      remote._memory.checkGeneration(generation!);
       final cached = remote._memory.reuseRegister(overview);
       if (cached != null) {
         onProgress?.call(cached.rows.length, cached.total);
         return cached;
       }
+      onProgress?.call(0, overview.total);
     }
     final rows = <StockCatalogItem>[];
     final codes = <String>{};
-    String? version;
+    final referenceVersion = overview.meta['reference_version']?.toString();
+    final snapshotAt = overview.meta['refreshed_at']?.toString() ?? '';
+    const batchSize = StockManagementLoadConfig.batchSize;
+    var prefetch = remote != null;
     do {
-      if (isCancelled?.call() ?? false) {
-        throw StateError('Stock load cancelled');
-      }
-      final batch = await fetchRegisterBatch(rows.length);
-      if (isCancelled?.call() ?? false) {
-        throw StateError('Stock load cancelled');
-      }
-      version ??= batch.snapshotAt;
-      final referenceVersion = overview.meta['reference_version']?.toString();
+      checkActive();
+      final offset = rows.length;
+      final current = pending ?? fetchRegisterBatch(offset);
+      final nextOffset = offset + batchSize;
+      // Keep at most one request ahead and consume responses in offset order.
+      pending = prefetch && nextOffset < overview.total
+          ? fetchRegisterBatch(nextOffset)
+          : null;
+      pending?.ignore();
+      final batch = await current;
+      checkActive();
       if (batch.total != overview.total ||
           (referenceVersion != null &&
               batch.referenceVersion != referenceVersion) ||
-          batch.snapshotAt != version ||
-          batch.snapshotAt !=
-              (overview.meta['refreshed_at']?.toString() ?? '') ||
+          batch.snapshotAt != snapshotAt ||
           (batch.rows.isEmpty && rows.length < overview.total)) {
         throw StateError(
           'Stock snapshot changed while loading. Please reload.',
@@ -103,6 +126,12 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
       if (rows.length > overview.total) {
         throw StateError('Inconsistent stock response. Please reload.');
       }
+      // A server may cap the response below the requested limit. Resume
+      // from the actual row count so that no product can be skipped.
+      if (rows.length != nextOffset) {
+        pending = null;
+        prefetch = false;
+      }
       onProgress?.call(rows.length, overview.total);
     } while (rows.length < overview.total);
     final result = StockCatalogResult(
@@ -112,6 +141,7 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
       categories: overview.categories,
       suppliers: overview.suppliers,
     );
+    checkActive();
     remote?._memory.rememberRegister(result, generation!);
     return result;
   }

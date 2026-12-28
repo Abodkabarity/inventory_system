@@ -169,6 +169,14 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     super.dispose();
   }
 
+  String get _loadingLabel {
+    if (_loadTotal == 0) return 'Loading stock overview…';
+    if (_loaded == _loadTotal && _shortageSource != null) {
+      return 'Loading UPP Shortage QTY…';
+    }
+    return 'Loading ${catalogQty(_loaded)} / ${catalogQty(_loadTotal)} products';
+  }
+
   Future<void> _load({bool background = false}) async {
     final request = ++_request;
     setState(() {
@@ -528,17 +536,16 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const CircularProgressIndicator(),
-                                    if (_loadTotal > 0)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 12),
-                                        child: Text(
-                                          'Loading ${catalogQty(_loaded)} / ${catalogQty(_loadTotal)} products',
-                                          style: const TextStyle(
-                                            color: catalogMuted,
-                                            fontSize: 12,
-                                          ),
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Text(
+                                        _loadingLabel,
+                                        style: const TextStyle(
+                                          color: catalogMuted,
+                                          fontSize: 12,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               )
