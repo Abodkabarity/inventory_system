@@ -5,22 +5,12 @@ import '../../../data/repositories/additional_routing_repository.dart';
 import '../../../data/repositories/additional_date_closure_repository.dart';
 import '../widgets/additional_date_closures_panel.dart';
 import '../../../domain/entities/additional_routing_settings.dart';
-import '../../widgets/dashboard_theme.dart';
 
 const _ink = Color(0xFF102344);
 const _accent = Color(0xFF2468BE);
 const _muted = Color(0xFF64748B);
 const _line = Color(0xFFE6EAF2);
 const _soft = Color(0xFFEEF5FE);
-const _palette = DashboardPalette(
-  header: [Color(0xFF0C2855), Color(0xFF215CAA), Color(0xFF0A2A5B)],
-  accent: _accent,
-  wave: Color(0xFF408FEF),
-  edge: Color(0xFFA3CEFF),
-  glow: Color(0xFF58A9FA),
-  surface: _soft,
-  border: _line,
-);
 
 class AdditionalSettingPage extends StatefulWidget {
   const AdditionalSettingPage({
@@ -48,6 +38,10 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
   String? _error;
   int _previewDay = 6, _previewMinute = 1080;
   bool _nonFormulary = false;
+  int? _expanded;
+  final _exceptionsKey = GlobalKey();
+  // Keep the last open rule only as an editable suggestion for this session.
+  final _paused = <int, AdditionalDayRule>{};
   bool get _dirty => _saved != null && !_draft!.sameSchedule(_saved!);
   int get _changed => _saved == null
       ? 0
@@ -74,6 +68,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
       final settings = await _repository.load();
       if (mounted) {
         setState(() {
+          _paused.clear();
           _saved = settings;
           _draft = settings;
         });
@@ -143,7 +138,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
     );
     if (!await _confirm(
       'Save routing schedule?',
-      '${changes.map((d) => '${d.name} — ${d.summary}${d.closedWindows.isEmpty ? '' : ' · Closed ${d.closedWindows.map((w) => '${AdditionalRoutingSettings.clockLabel(w.start)}–${AdditionalRoutingSettings.clockLabel(w.end)}').join(', ')}'}').join('\n\n')}\n\nApplies immediately to new branch requests when submitted. Existing requests keep their status. NON FORMULARY still requires Inventory approval.',
+      '${changes.map((d) => _describe(_draft!, d)).join('\n\n')}\n\nNew branch requests will use this schedule immediately. Existing orders keep their status.',
       'Save schedule',
     )) {
       return;
@@ -160,9 +155,6 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
         _saved = saved;
         _draft = saved;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Additional routing schedule saved.')),
-      );
     } on PostgrestException catch (e) {
       if (mounted) {
         setState(
@@ -183,13 +175,16 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
     }
   }
 
-  Future<void> _edit(AdditionalDayRule day) async {
+  Future<void> _edit(AdditionalDayRule day, {bool reopening = false}) async {
     final result = await showDialog<AdditionalDayRule>(
       context: context,
-      builder: (_) => _DayEditor(day: day),
+      builder: (_) => _DayEditor(day: day, reopening: reopening),
     );
     if (result != null && mounted) {
-      setState(() => _draft = _draft!.withDay(result));
+      setState(() {
+        if (!_allClosed(day) && _allClosed(result)) _paused[day.day] = day;
+        _draft = _draft!.withDay(result);
+      });
     }
   }
 
@@ -211,7 +206,10 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(source.summary, style: const TextStyle(color: _muted)),
+                  Text(
+                    _describe(_draft!, source),
+                    style: const TextStyle(color: _muted),
+                  ),
                   const SizedBox(height: 12),
                   for (final day in _draft!.days.where(
                     (d) => d.day != source.day,
@@ -250,6 +248,8 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
     if (result == true && mounted) {
       setState(() {
         for (final day in chosen) {
+          final target = _draft!.days[day - 1];
+          if (_allClosed(source) && !_allClosed(target)) _paused[day] = target;
           _draft = _draft!.withDay(source.forDay(day));
         }
       });
@@ -305,68 +305,14 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                       ),
                     ),
                   )
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      padding: EdgeInsets.all(
-                        constraints.maxWidth < 600 ? 16 : 28,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _header(),
-                          const SizedBox(height: 24),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 16),
-                              child: _notice(_error!, Icons.info_outline),
-                            ),
-                          if (_dateClosuresRepository
-                              case final repository?) ...[
-                            AdditionalDateClosuresPanel(repository: repository),
-                            const SizedBox(height: 16),
-                          ],
-                          _weekendSummary(),
-                          const SizedBox(height: 16),
-                          _week(),
-                          const SizedBox(height: 16),
-                          Material(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            child: ExpansionTile(
-                              title: const Text('Test a day and time'),
-                              leading: const Icon(Icons.schedule_outlined),
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    0,
-                                    12,
-                                    16,
-                                  ),
-                                  child: _inspector(),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            _saved!.updatedAt == null
-                                ? 'Current schedule · UAE time (UTC+4)'
-                                : 'Last saved ${DateFormat('dd MMM yyyy, HH:mm').format(_saved!.updatedAt!.toUtc().add(const Duration(hours: 4)))} UAE${_saved!.updatedBy == null ? '' : ' · ${_saved!.updatedBy}'}',
-                            style: const TextStyle(color: _muted, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                : LayoutBuilder(builder: (_, box) => _workspace(box)),
           ),
           if (_draft != null && !_loading) _footer(),
         ],
       ),
     ),
   );
-
-  Future<void> _chooseEditDay() async {
+  Future<void> _chooseEditDay({bool showPreset = false}) async {
     final selected = await showDialog<AdditionalDayRule>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -376,6 +322,18 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
           style: TextStyle(color: _ink, fontWeight: FontWeight.w800),
         ),
         children: [
+          if (showPreset)
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.of(context).pop();
+                _preset();
+              },
+              child: const _Label(
+                Icons.calendar_view_week_rounded,
+                'Set weekday Store hours',
+                color: _accent,
+              ),
+            ),
           for (final day in _draft!.days)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, day),
@@ -410,140 +368,90 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
     if (mounted && selected != null) await _edit(selected);
   }
 
-  Widget _header() {
-    final weekdayCycle = _draft!.withWeekdayCycle();
-    final actions = Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            backgroundColor: const Color(0xFF153D73),
-            disabledForegroundColor: const Color(0xFFB5CAE4),
-            side: const BorderSide(color: Color(0xFFA8C7ED)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(11),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          ),
-          onPressed: _saving || weekdayCycle.sameSchedule(_draft!)
-              ? null
-              : () => setState(() => _draft = weekdayCycle),
-          icon: const Icon(Icons.schedule_rounded, size: 17),
-          label: const Text('Set weekdays to 17:00–21:00 Store'),
-        ),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(11),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-          ),
-          onPressed: _saving ? null : _chooseEditDay,
-          icon: const Icon(Icons.edit_outlined, size: 17),
-          label: const Text('Edit schedule'),
-        ),
-      ],
+  Future<void> _toggleDay(AdditionalDayRule day) async {
+    if (_saving) return;
+    if (_allClosed(day)) {
+      final prior = _paused[day.day];
+      final original = _saved!.days[day.day - 1];
+      final option =
+          prior ??
+          (!_allClosed(original)
+              ? original
+              : AdditionalDayRule(day.day, AdditionalRoutingMode.approval));
+      await _edit(option, reopening: true);
+      return;
+    }
+    final stopped = await showDialog<AdditionalDayRule>(
+      context: context,
+      builder: (_) => _StopDay(day: day),
     );
-    Widget title(bool compact) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Additional Order Settings',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: compact ? 23 : 31,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.7,
-          ),
-        ),
-        const SizedBox(height: 5),
-        const Text(
-          'Manage routing rules and weekly order windows.',
-          style: TextStyle(color: Color(0xFFE0ECFA), fontSize: 14),
-        ),
-      ],
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(17),
-      child: DashboardWaveHeader(
-        palette: _palette,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final wide =
-                  box.maxWidth >= 950 &&
-                  MediaQuery.textScalerOf(context).scale(14) <= 16;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (wide)
-                    Row(
-                      children: [
-                        Expanded(child: title(false)),
-                        const SizedBox(width: 16),
-                        actions,
-                      ],
-                    )
-                  else ...[
-                    title(true),
-                    const SizedBox(height: 14),
-                    actions,
-                  ],
-                  const SizedBox(height: 17),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 8,
-                    children: [
-                      _headerLabel(Icons.schedule_outlined, 'UAE time · UTC+4'),
-                      _headerLabel(Icons.storefront_outlined, 'All branches'),
-                      _headerLabel(
-                        Icons.calendar_month_outlined,
-                        'Order cycle · 21:00 to 21:00',
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
+    if (mounted && stopped != null) {
+      setState(() {
+        _paused[day.day] = day;
+        _draft = _draft!.withDay(stopped);
+        _expanded = null;
+      });
+    }
   }
 
-  Widget _headerLabel(IconData icon, String text) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, color: const Color(0xFFD3E7FF), size: 16),
-      const SizedBox(width: 7),
-      Text(
-        text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+  bool _allClosed(AdditionalDayRule d) =>
+      d.mode == AdditionalRoutingMode.closed ||
+      (d.closedWindows.isNotEmpty &&
+          _draft!
+              .withDay(d)
+              .cyclePeriods(d.day)
+              .every((p) => p.outcome == AdditionalCycleOutcome.closed));
+
+  Future<void> _preset() async {
+    if (!await _confirm(
+          'Set weekday Store hours?',
+          'Monday to Friday, 17:00 – 21:00 goes directly to Store. Other open hours require Inventory approval. Closed days and closing hours stay unchanged.',
+          'Apply to weekdays',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => _draft = _draft!.withWeekdayCycle());
+  }
+
+  Widget _workspace(BoxConstraints box) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final narrow = box.maxWidth < 680 * scale;
+    final split = box.maxWidth >= 1110 * scale;
+    final side = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_dateClosuresRepository case final repository?) ...[
+          AdditionalDateClosuresPanel(
+            key: _exceptionsKey,
+            repository: repository,
+          ),
+          const SizedBox(height: 16),
+        ],
+        _weekendSummary(),
+        const SizedBox(height: 16),
+        _panel(
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: const Text('Test a day and time', style: _subhead),
+            leading: const Icon(
+              Icons.query_stats_rounded,
+              color: _accent,
+              size: 21,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [_inspector()],
+          ),
         ),
-      ),
-    ],
-  );
-
-  static const _dayColumnWidth = 112.0;
-  static const _actionsColumnWidth = 130.0;
-
-  Widget _weekendSummary() {
-    final periods = _draft!.weekendPeriods();
-    return Container(
-      key: const ValueKey('weekend-summary'),
-      padding: const EdgeInsets.fromLTRB(17, 14, 17, 15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _line),
+      ],
+    );
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        narrow ? 12 : 24,
+        narrow ? 16 : 24,
+        narrow ? 12 : 24,
+        24,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -551,322 +459,499 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 12,
             spacing: 12,
-            runSpacing: 4,
             children: [
-              const Text(
-                'Weekend routing',
-                style: TextStyle(
-                  color: _ink,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Additional Order Settings',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: narrow ? 22 : 28,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.6,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Wrap(
+                    spacing: 18,
+                    runSpacing: 6,
+                    children: [
+                      _Label(Icons.storefront_outlined, 'All branches'),
+                      _Label(Icons.schedule_rounded, 'UAE time (UTC+4)'),
+                    ],
+                  ),
+                ],
               ),
-              Text(
-                _dirty ? 'Draft · UAE time' : 'UAE time',
-                style: const TextStyle(color: _muted, fontSize: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  if (!narrow)
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _preset,
+                      style: _outline(_ink),
+                      icon: const Icon(
+                        Icons.calendar_view_week_rounded,
+                        size: 17,
+                      ),
+                      label: const Text('Set weekday Store hours'),
+                    ),
+                  if (!split && _dateClosuresRepository != null)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final target = _exceptionsKey.currentContext;
+                        if (target != null) {
+                          Scrollable.ensureVisible(
+                            target,
+                            duration: const Duration(milliseconds: 260),
+                          );
+                        }
+                      },
+                      style: _outline(_ink),
+                      icon: const Icon(Icons.event_busy_outlined, size: 17),
+                      label: const Text('One-time closure'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => _chooseEditDay(showPreset: narrow),
+                    style: _primaryStyle,
+                    icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                    label: const Text('Edit schedule'),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 9),
-          for (var i = 0; i < periods.length; i++) ...[
-            if (i > 0) const SizedBox(height: 6),
-            _weekendRow(periods[i]),
+          const SizedBox(height: 22),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _notice(_error!, Icons.error_outline),
+            ),
+          if (split)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _week()),
+                const SizedBox(width: 18),
+                SizedBox(
+                  width: (box.maxWidth * .268).clamp(312.0, 400.0),
+                  child: side,
+                ),
+              ],
+            )
+          else ...[
+            _week(),
+            const SizedBox(height: 16),
+            side,
           ],
+          if (_saved!.updatedAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(
+                'Last saved ${DateFormat('dd MMM yyyy, HH:mm').format(_saved!.updatedAt!.toUtc().add(const Duration(hours: 4)))} UAE${_saved!.updatedBy == null ? '' : ' · ${_saved!.updatedBy}'}',
+                style: _small,
+              ),
+            ),
         ],
       ),
     );
   }
 
-  String _weekendTime(int minute) {
-    final day =
-        AdditionalDayRule.names[minute ~/ AdditionalRoutingSettings.cycleEnd];
-    final clockHour = (minute % AdditionalRoutingSettings.cycleEnd) ~/ 60;
-    final hour = (clockHour + 11) % 12 + 1;
-    final mm = (minute % 60).toString().padLeft(2, '0');
-    return '$day $hour:$mm ${clockHour < 12 ? 'AM' : 'PM'}';
-  }
+  Widget _week() => _panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Weekly routing schedule',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                  letterSpacing: -.3,
+                ),
+              ),
+              SizedBox(height: 5),
+              Text(
+                'Each order day lasts 24 hours, from 21:00 the evening before to 21:00 on the selected day.',
+                style: _small,
+              ),
+            ],
+          ),
+        ),
+        for (final day in _draft!.days) _dayRow(day),
+        const Divider(height: 1, color: _line),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: _notice(
+            'NON FORMULARY orders need Inventory approval during open hours. Closed hours block all branch orders.',
+            Icons.info_outline_rounded,
+          ),
+        ),
+      ],
+    ),
+  );
 
-  Widget _weekendRow(AdditionalCyclePeriod period) {
-    final outcome = period.outcome;
-    final range =
-        '${_weekendTime(period.start)} to ${_weekendTime(period.end)}';
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Color.lerp(outcome.background, Colors.white, .42),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final label = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(outcome.icon, size: 17, color: outcome.foreground),
-                const SizedBox(width: 6),
+  Widget _dayRow(AdditionalDayRule d) {
+    final periods = _draft!.cyclePeriods(d.day);
+    final closed = periods.every(
+      (p) => p.outcome == AdditionalCycleOutcome.closed,
+    );
+    final expanded = _expanded == d.day;
+    final changed =
+        d.toJson().toString() != _saved!.days[d.day - 1].toJson().toString();
+    final direct = periods
+        .where((p) => p.outcome == AdditionalCycleOutcome.direct)
+        .toList();
+    final approval = periods.any(
+      (p) => p.outcome == AdditionalCycleOutcome.approval,
+    );
+    final partial =
+        !closed &&
+        periods.any((p) => p.outcome == AdditionalCycleOutcome.closed);
+    final tone = closed
+        ? AdditionalCycleOutcome.closed
+        : direct.isNotEmpty
+        ? AdditionalCycleOutcome.direct
+        : AdditionalCycleOutcome.approval;
+    final label = closed
+        ? 'Closed for 24 hours'
+        : direct.isEmpty
+        ? 'Inventory approval'
+        : 'Direct to Store';
+    final detail = closed
+        ? d.closedMessage
+        : direct.isNotEmpty && approval
+        ? direct.map((p) => _shortRange(d.day, p)).join('  ·  ')
+        : partial
+        ? 'During open hours'
+        : 'Full day · 24 hours';
+    void toggle() => setState(() => _expanded = expanded ? null : d.day);
+    final name = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                d.name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                ),
+              ),
+            ),
+            if (changed)
+              const Padding(
+                padding: EdgeInsets.only(left: 7),
+                child: Tooltip(
+                  message: 'Unsaved changes',
+                  child: Icon(Icons.circle, color: _accent, size: 7),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(_spanDay(d.day, short: true), style: _small),
+      ],
+    );
+    final rule = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        _symbol(tone),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (approval && direct.isNotEmpty) ...[
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final stacked =
+                        box.maxWidth <
+                            18 * MediaQuery.textScalerOf(context).scale(14) ||
+                        direct.length > 1;
+                    return Text(
+                      stacked
+                          ? 'Direct to Store\n$detail'
+                          : 'Direct to Store  ·  $detail',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: tone.foreground,
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Inventory approval at other open times',
+                  style: _small,
+                ),
+              ] else ...[
                 Text(
-                  outcome.title,
+                  label,
                   style: TextStyle(
-                    color: outcome.foreground,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: tone.foreground,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detail,
+                  style: _small,
+                  maxLines: expanded ? null : 2,
+                  overflow: expanded ? null : TextOverflow.ellipsis,
+                ),
+              ],
+              if (partial)
+                Text(
+                  'Closed  ${periods.where((p) => p.outcome == AdditionalCycleOutcome.closed).map((p) => _shortRange(d.day, p)).join('  ·  ')}',
+                  style: const TextStyle(
+                    color: _red,
+                    fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
                 ),
-              ],
-            );
-            final detail = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  range,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-                if (period.message case final message?)
-                  Text(
-                    message,
-                    style: TextStyle(color: outcome.foreground, fontSize: 12),
-                  ),
-              ],
-            );
-            if (box.maxWidth < 560) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [label, const SizedBox(height: 4), detail],
-              );
-            }
-            return Row(
-              children: [
-                SizedBox(width: 160, child: label),
-                Expanded(child: detail),
-              ],
-            );
-          },
+            ],
+          ),
         ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 4,
+      runSpacing: 5,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          key: ValueKey('edit-${d.day}'),
+          style: TextButton.styleFrom(
+            foregroundColor: _accent,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+          ),
+          onPressed: _saving ? null : () => _edit(d),
+          icon: const Icon(Icons.edit_outlined, size: 17),
+          label: const Text('Edit'),
+        ),
+        IconButton(
+          key: ValueKey('copy-${d.day}'),
+          tooltip: 'Copy ${d.name} to other days',
+          color: _muted,
+          icon: const Icon(Icons.copy_rounded, size: 17),
+          onPressed: _saving ? null : () => _copy(d),
+        ),
+        SizedBox(
+          width: 38 + MediaQuery.textScalerOf(context).scale(86),
+          child: OutlinedButton.icon(
+            key: ValueKey('stop-${d.day}'),
+            onPressed: _saving ? null : () => _toggleDay(d),
+            style: _outline(closed ? _green : _red, compact: true),
+            icon: Icon(
+              closed ? Icons.lock_open_rounded : Icons.block_rounded,
+              size: 16,
+            ),
+            label: Text(
+              closed ? 'Reopen' : 'Stop orders',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ],
+    );
+    return Material(
+      key: ValueKey('cycle-${d.day}'),
+      color: closed
+          ? const Color(0xFFFFF7F7)
+          : expanded
+          ? const Color(0xFFF5F9FF)
+          : Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 1, color: _line),
+          LayoutBuilder(
+            builder: (context, box) {
+              final compact =
+                  box.maxWidth <
+                  690 * MediaQuery.textScalerOf(context).scale(14) / 14;
+              final day = Row(
+                children: [
+                  AnimatedRotation(
+                    turns: expanded ? .25 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: _muted,
+                      size: 19,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(child: name),
+                ],
+              );
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  8,
+                  compact ? 13 : 7,
+                  14,
+                  compact ? 10 : 7,
+                ),
+                child: compact
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            key: ValueKey('expand-${d.day}'),
+                            onTap: toggle,
+                            child: day,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(26, 12, 0, 6),
+                            child: rule,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 12),
+                            child: actions,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              key: ValueKey('expand-${d.day}'),
+                              onTap: toggle,
+                              borderRadius: BorderRadius.circular(9),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: box.maxWidth < 850 ? 192 : 226,
+                                      child: day,
+                                    ),
+                                    Expanded(child: rule),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          actions,
+                        ],
+                      ),
+              );
+            },
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            alignment: Alignment.topCenter,
+            child: expanded
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 20, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final p in periods)
+                          _period(p, _fullRange(d.day, p)),
+                        if (d.hasClosures)
+                          Text(
+                            'Branch message: ${d.closedMessage}',
+                            style: _small,
+                          ),
+                      ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _week() => Container(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(19),
-      border: Border.all(color: _line),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x0D173C69),
-          blurRadius: 24,
-          offset: Offset(0, 8),
-        ),
-      ],
-    ),
-    child: LayoutBuilder(
-      builder: (context, box) {
-        final aligned =
-            box.maxWidth >= 960 &&
-            MediaQuery.textScalerOf(context).scale(14) <= 16;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+  Widget _weekendSummary() => _panel(
+    key: const ValueKey('weekend-summary'),
+    child: Padding(
+      padding: const EdgeInsets.all(19),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Weekend schedule', style: _subhead),
+          const SizedBox(height: 5),
+          Text(
+            _dirty
+                ? 'Weekly draft · Friday to Sunday'
+                : 'Weekly rules from Friday at 17:00',
+            style: _small,
+          ),
+          const SizedBox(height: 5),
+          for (final p in _draft!.weekendPeriods())
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 17, 22, 16),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 14,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              padding: const EdgeInsets.only(top: 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Weekly routing schedule',
-                        style: TextStyle(
-                          color: _ink,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.4,
+                  _symbol(p.outcome),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p.outcome.title,
+                          style: TextStyle(
+                            color: p.outcome.foreground,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Each cycle runs from 21:00 the previous day to 21:00 on the listed day.',
-                        style: TextStyle(color: _muted, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                  const Wrap(
-                    spacing: 6,
-                    runSpacing: 5,
-                    children: [
-                      _PeriodChip(outcome: AdditionalCycleOutcome.approval),
-                      _PeriodChip(outcome: AdditionalCycleOutcome.direct),
-                      _PeriodChip(outcome: AdditionalCycleOutcome.closed),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_weekendTime(p.start)} to ${_weekendTime(p.end)}',
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 13,
+                            height: 1.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (p.message != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 5),
+                            child: Text(p.message!, style: _small),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-            if (aligned)
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Color(0xFFF7FAFE),
-                  border: Border(top: BorderSide(color: _line)),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      SizedBox(width: _dayColumnWidth + 6),
-                      Expanded(child: _CycleAxis()),
-                      SizedBox(width: _actionsColumnWidth + 8),
-                    ],
-                  ),
-                ),
-              ),
-            for (final day in _draft!.days) _dayRow(day, aligned: aligned),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 15),
-              child: Text(
-                'Edit changes the full order day, from 21:00 the previous evening to 21:00 on the listed day. NON FORMULARY needs Inventory approval during open hours.',
-                style: TextStyle(color: _muted, fontSize: 11),
-              ),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     ),
   );
 
-  Widget _dayRow(AdditionalDayRule day, {required bool aligned}) {
-    final changed =
-        day.toJson().toString() !=
-        _saved!.days[day.day - 1].toJson().toString();
-    final periods = _draft!.cyclePeriods(day.day);
-    final messages = periods.map((period) => period.message).nonNulls.toSet();
-    final heading = Container(
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEEF3FA),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Text(
-        changed ? '${day.name}  •' : day.name,
-        style: const TextStyle(
-          fontWeight: FontWeight.w800,
-          color: _ink,
-          fontSize: 14,
-        ),
-      ),
-    );
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        IconButton.outlined(
-          key: ValueKey('copy-${day.day}'),
-          tooltip: 'Copy ${day.name} to other days',
-          style: IconButton.styleFrom(
-            foregroundColor: Colors.black,
-            side: const BorderSide(color: Color(0xFFBFCDE0)),
-            visualDensity: VisualDensity.compact,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
-            ),
-          ),
-          onPressed: _saving ? null : () => _copy(day),
-          icon: const Icon(Icons.copy_outlined, size: 16),
-        ),
-        const SizedBox(width: 6),
-        OutlinedButton.icon(
-          key: ValueKey('edit-${day.day}'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.black,
-            side: const BorderSide(color: Color(0xFFBFCDE0)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          ),
-          onPressed: _saving ? null : () => _edit(day),
-          icon: const Icon(Icons.edit_outlined, size: 15),
-          label: const Text('Edit'),
-        ),
-      ],
-    );
-    final notes = [
-      for (final message in messages)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'Branch message: $message',
-            style: const TextStyle(fontSize: 12, color: _muted),
-          ),
-        ),
-    ];
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final period in periods)
-              _PeriodChip(time: _rangeLabel(period), outcome: period.outcome),
-          ],
-        ),
-        ...notes,
-      ],
-    );
-    return Container(
-      key: ValueKey('cycle-${day.day}'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: _line)),
-      ),
-      child: aligned
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: _dayColumnWidth, child: heading),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _CycleTrack(periods: periods),
-                      ...notes,
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(width: _actionsColumnWidth, child: actions),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: heading),
-                    const SizedBox(width: 6),
-                    actions,
-                  ],
-                ),
-                const SizedBox(height: 6),
-                details,
-              ],
-            ),
-    );
-  }
-
+  String _weekendTime(int minute) =>
+      '${AdditionalDayRule.names[minute ~/ 1440]} ${minuteLabel(minute % 1440)}';
   Widget _inspector() {
-    final day = _draft!.days[_previewDay - 1];
+    // This picker uses the submission weekday. At 21:00 the next order day begins.
+    final afterCutoff = _previewMinute >= AdditionalRoutingSettings.cycleStart;
+    final day = _draft!.days[(_previewDay - 1 + (afterCutoff ? 1 : 0)) % 7];
     final offset = AdditionalRoutingSettings.fromClock(_previewMinute);
     final closure = day.closureAt(offset);
     final direct = !_nonFormulary && day.directAt(offset);
@@ -874,7 +959,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: _soft,
             borderRadius: BorderRadius.circular(20),
@@ -883,32 +968,17 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.route_outlined, color: _accent, size: 20),
-                  SizedBox(width: 10),
-                  Text(
-                    'Routing preview',
-                    style: TextStyle(
-                      color: _ink,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
               Text(
                 _dirty
-                    ? 'Previewing your unsaved schedule.'
-                    : 'Try a day and time before making changes.',
+                    ? 'Weekly draft only. Temporary closures override this result.'
+                    : 'Weekly rules only. Temporary closures override this result.',
                 style: const TextStyle(fontSize: 12, color: _muted),
               ),
               const SizedBox(height: 20),
               DropdownButtonFormField<int>(
                 initialValue: _previewDay,
                 isExpanded: true,
-                decoration: _input('Day'),
+                decoration: _input('Submission day'),
                 items: List.generate(
                   7,
                   (i) => DropdownMenuItem(
@@ -930,6 +1000,7 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                 onPressed: () async {
                   final time = await showTimePicker(
                     context: context,
+                    builder: _use24Hours,
                     initialTime: TimeOfDay(
                       hour: _previewMinute ~/ 60,
                       minute: _previewMinute % 60,
@@ -942,11 +1013,14 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
                   }
                 },
                 icon: const Icon(Icons.schedule, size: 18),
-                label: Text(
-                  '${minuteLabel(_previewMinute)} UAE · ${_previewMinute >= AdditionalRoutingSettings.cycleStart ? 'Previous day' : 'Order day'}',
-                ),
+                label: Text('${minuteLabel(_previewMinute)} UAE'),
               ),
               const SizedBox(height: 8),
+              Text(
+                'Order day · ${day.name}',
+                textAlign: TextAlign.center,
+                style: _small,
+              ),
               Material(
                 color: Colors.transparent,
                 child: SwitchListTile.adaptive(
@@ -1060,31 +1134,35 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
           final discard = !_dirty || _saving
               ? null
               : () => setState(() {
+                  _paused.clear();
                   _draft = _saved;
                   _error = null;
                 });
-          final status = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _dirty ? Icons.edit_note_rounded : Icons.check_circle_outline,
-                color: _accent,
-                size: 18,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  _dirty
-                      ? '$_changed day${_changed == 1 ? '' : 's'} changed · Not saved'
-                      : 'Saved schedule',
-                  style: const TextStyle(
-                    color: _ink,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
+          final status = Semantics(
+            liveRegion: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _dirty ? Icons.edit_note_rounded : Icons.check_circle_outline,
+                  color: _dirty ? _accent : _green,
+                  size: 18,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _dirty
+                        ? '$_changed day${_changed == 1 ? '' : 's'} changed · Not saved'
+                        : 'Saved schedule',
+                    style: const TextStyle(
+                      color: _ink,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
           final actions = Row(
             mainAxisSize: MainAxisSize.min,
@@ -1155,15 +1233,20 @@ class _AdditionalSettingPageState extends State<AdditionalSettingPage> {
 }
 
 ButtonStyle get _primaryStyle => FilledButton.styleFrom(
-  backgroundColor: _ink,
+  backgroundColor: _accent,
   foregroundColor: Colors.white,
   disabledBackgroundColor: const Color(0xFFE2E8F0),
   disabledForegroundColor: const Color(0xFF64748B),
-  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
 );
 InputDecoration _input(String label) => InputDecoration(
   labelText: label,
+  floatingLabelStyle: const TextStyle(color: _accent),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: const BorderSide(color: _accent, width: 1.5),
+  ),
   filled: true,
   fillColor: Colors.white,
   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -1176,13 +1259,6 @@ InputDecoration _input(String label) => InputDecoration(
     borderSide: const BorderSide(color: _line),
   ),
 );
-
-String _clockLabel(int minute) => minute < 0
-    ? '${minuteLabel(1440 + minute)} prev. day'
-    : minuteLabel(minute);
-
-String _rangeLabel(AdditionalCyclePeriod period) =>
-    '${_clockLabel(period.start)} – ${_clockLabel(period.end)}';
 
 extension on AdditionalCycleOutcome {
   String get title => switch (this) {
@@ -1210,273 +1286,238 @@ extension on AdditionalCycleOutcome {
   };
 }
 
-// One scale for all rows. The evening bands have extra room for their labels.
-const _axisTicks = [
-  (-180, 0.0),
-  (0, .13),
-  (360, .33),
-  (720, .52),
-  (1020, .71),
-  (1200, .87),
-  (1260, 1.0),
-];
+Widget _use24Hours(BuildContext context, Widget? child) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+  child: child!,
+);
 
-double _axisPosition(int minute) {
-  for (var i = 1; i < _axisTicks.length; i++) {
-    final (end, right) = _axisTicks[i];
-    if (minute <= end) {
-      final (start, left) = _axisTicks[i - 1];
-      return left + (right - left) * (minute - start) / (end - start);
-    }
-  }
-  return 1;
+const _red = Color(0xffbd3945);
+const _green = Color(0xff087969);
+const _small = TextStyle(color: _muted, fontSize: 12.5, height: 1.45);
+const _subhead = TextStyle(
+  color: _ink,
+  fontSize: 17,
+  fontWeight: FontWeight.w800,
+);
+String _weekday(int day, {bool short = false}) {
+  final name = AdditionalDayRule.names[(day - 1) % 7];
+  return short ? name.substring(0, 3) : name;
 }
 
-class _CycleAxis extends StatelessWidget {
-  const _CycleAxis();
+String _spanDay(int day, {bool short = false}) =>
+    '${_weekday(day - 1, short: short)} 21:00 to ${_weekday(day, short: short)} 21:00';
+String _endpoint(int day, int minute, {bool short = false}) =>
+    '${_weekday(day + (minute < 0 ? -1 : 0), short: short)} ${minuteLabel(minute % 1440)}';
+String _shortRange(int day, AdditionalCyclePeriod p) => p.start < 0
+    ? '${_endpoint(day, p.start, short: true)} – ${_endpoint(day, p.end, short: true)}'
+    : '${minuteLabel(p.start)} – ${minuteLabel(p.end)}';
+String _fullRange(int day, AdditionalCyclePeriod p) =>
+    '${_endpoint(day, p.start)} to ${_endpoint(day, p.end)}';
+String _describe(AdditionalRoutingSettings settings, AdditionalDayRule day) => [
+  day.name,
+  for (final p in settings.cyclePeriods(day.day))
+    '${p.outcome.title} · ${_fullRange(day.day, p)}',
+  if (day.hasClosures) 'Branch message: ${day.closedMessage}',
+].join('\n');
 
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      const labelWidth = 60.0;
-      return SizedBox(
-        height: 46,
-        child: Stack(
-          children: [
-            const Positioned.fill(
-              child: CustomPaint(painter: _CycleGuides(top: 32)),
-            ),
-            for (final (minute, fraction) in _axisTicks)
-              Positioned(
-                left: (box.maxWidth * fraction - labelWidth / 2).clamp(
-                  0.0,
-                  box.maxWidth - labelWidth,
-                ),
-                top: 5,
-                width: labelWidth,
-                child: Text(
-                  minute < 0 ? '21:00\nPrev. day' : minuteLabel(minute),
-                  textAlign: fraction == 0
-                      ? TextAlign.left
-                      : fraction == 1
-                      ? TextAlign.right
-                      : TextAlign.center,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    height: 1.15,
-                  ),
-                ),
-              ),
-          ],
+ButtonStyle _outline(Color tone, {bool compact = false}) =>
+    OutlinedButton.styleFrom(
+      foregroundColor: tone,
+      backgroundColor: Colors.white,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 16,
+        vertical: compact ? 12 : 17,
+      ),
+      side: BorderSide(
+        color: compact ? tone.withValues(alpha: .33) : const Color(0xffd4dfea),
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    );
+Widget _panel({Key? key, required Widget child}) => Material(
+  key: key,
+  color: Colors.white,
+  clipBehavior: Clip.antiAlias,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(16),
+    side: const BorderSide(color: _line),
+  ),
+  child: child,
+);
+Widget _symbol(AdditionalCycleOutcome tone) => Container(
+  width: 35,
+  height: 35,
+  decoration: BoxDecoration(
+    color: tone.background,
+    borderRadius: BorderRadius.circular(11),
+  ),
+  child: Icon(tone.icon, size: 19, color: tone.foreground),
+);
+Widget _period(AdditionalCyclePeriod period, String span) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 6),
+  child: Wrap(
+    spacing: 12,
+    runSpacing: 4,
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Text(
+        span,
+        style: const TextStyle(
+          color: _ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
         ),
-      );
-    },
-  );
-}
+      ),
+      _Label(
+        period.outcome.icon,
+        period.outcome.title,
+        color: period.outcome.foreground,
+      ),
+    ],
+  ),
+);
 
-class _CycleGuides extends CustomPainter {
-  const _CycleGuides({this.top = 0});
-  final double top;
-
+class _Label extends StatelessWidget {
+  const _Label(this.icon, this.text, {this.color = _muted});
+  final IconData icon;
+  final String text;
+  final Color color;
   @override
-  void paint(Canvas canvas, Size size) {
-    final pen = Paint()
-      ..color = const Color(0xFFABC0DC)
-      ..strokeWidth = 1;
-    for (final (_, fraction) in _axisTicks) {
-      final x = (size.width * fraction).clamp(.5, size.width - .5);
-      for (var y = top; y < size.height; y += 5) {
-        canvas.drawLine(
-          Offset(x, y),
-          Offset(x, (y + 2).clamp(top, size.height)),
-          pen,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CycleGuides oldDelegate) =>
-      top != oldDelegate.top;
-}
-
-class _CycleTrack extends StatelessWidget {
-  const _CycleTrack({required this.periods});
-  final List<AdditionalCyclePeriod> periods;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final shortPeriods = periods
-          .where(
-            (period) =>
-                box.maxWidth *
-                    (_axisPosition(period.end) - _axisPosition(period.start)) <
-                66,
-          )
-          .toList();
-      final bar = SizedBox(
-        height: 48,
-        child: Stack(
-          children: [
-            const Positioned.fill(child: CustomPaint(painter: _CycleGuides())),
-            for (final period in periods)
-              Positioned(
-                left: box.maxWidth * _axisPosition(period.start),
-                right: box.maxWidth * (1 - _axisPosition(period.end)),
-                top: 2,
-                bottom: 2,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 1),
-                  child: _TimelineBlock(period: period),
-                ),
-              ),
-          ],
-        ),
-      );
-      if (shortPeriods.isEmpty) return bar;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          bar,
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 5,
-            runSpacing: 4,
-            children: [
-              for (final period in shortPeriods)
-                _PeriodChip(outcome: period.outcome, time: _rangeLabel(period)),
-            ],
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 16, color: color),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(
+          text,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
           ),
-        ],
-      );
-    },
+        ),
+      ),
+    ],
   );
 }
 
-class _TimelineBlock extends StatelessWidget {
-  const _TimelineBlock({required this.period});
-  final AdditionalCyclePeriod period;
+class _StopDay extends StatefulWidget {
+  const _StopDay({required this.day});
+  final AdditionalDayRule day;
+  @override
+  State<_StopDay> createState() => _StopDayState();
+}
+
+class _StopDayState extends State<_StopDay> {
+  late final _message = TextEditingController(
+    text: widget.day.hasClosures
+        ? widget.day.closedMessage
+        : 'Store Closed Today',
+  );
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final outcome = period.outcome;
-    final range = _rangeLabel(period);
-    return Tooltip(
-      message: '${outcome.title} · $range',
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final showText = box.maxWidth >= 64;
-          final showIcon = box.maxWidth >= 103;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Color.lerp(outcome.background, Colors.white, .18)!,
-                  outcome.background,
-                ],
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: showText ? 6 : 0),
-              child: showText
-                  ? Row(
-                      children: [
-                        if (showIcon) ...[
-                          Icon(
-                            outcome.icon,
-                            color: outcome.foreground,
-                            size: 17,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                outcome.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: outcome.foreground,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              Text(
-                                box.maxWidth < 115
-                                    ? '${minuteLabel(period.start % 1440)}–${minuteLabel(period.end % 1440)}'
-                                    : range,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: outcome.foreground,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  : box.maxWidth >= 20
-                  ? Center(
-                      child: Icon(
-                        outcome.icon,
-                        size: 13,
-                        color: outcome.foreground,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          );
-        },
+    final day = widget.day;
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      scrollable: true,
+      insetPadding: const EdgeInsets.all(15),
+      constraints: const BoxConstraints(maxWidth: 490),
+      title: Text(
+        'Stop orders every ${day.name}?',
+        style: const TextStyle(
+          fontSize: 21,
+          color: _ink,
+          fontWeight: FontWeight.w800,
+        ),
       ),
-    );
-  }
-}
-
-class _PeriodChip extends StatelessWidget {
-  const _PeriodChip({this.time, required this.outcome});
-  final String? time;
-  final AdditionalCycleOutcome outcome;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: outcome.background,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 9),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 5,
-        runSpacing: 3,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(outcome.icon, size: 15, color: outcome.foreground),
-          Text(
-            outcome.title,
-            style: TextStyle(
-              color: outcome.foreground,
-              fontWeight: FontWeight.w700,
-              fontSize: 11,
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: const Color(0xfffff2f2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _Label(
+                  Icons.lock_outline,
+                  'Closed for 24 hours',
+                  color: _red,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _spanDay(day.day),
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
-          if (time != null)
-            Text(
-              time!,
-              style: TextStyle(color: outcome.foreground, fontSize: 11),
-            ),
+          const SizedBox(height: 14),
+          const Text(
+            'All branches will be unable to add or send Additional Orders during these hours. For one date only, use Temporary closures.',
+            style: _small,
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            key: const ValueKey('stop-message'),
+            controller: _message,
+            maxLength: 240,
+            minLines: 2,
+            maxLines: 4,
+            decoration: _input('Message shown to branches'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const Text(
+            'Save changes on the weekly schedule to activate this closure.',
+            style: _small,
+          ),
         ],
       ),
-    ),
-  );
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: _ink),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('confirm-stop'),
+          style: _primaryStyle.copyWith(
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled) ? _line : _red,
+            ),
+          ),
+          onPressed: _message.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  AdditionalDayRule(
+                    day.day,
+                    AdditionalRoutingMode.closed,
+                    const [],
+                    const [],
+                    _message.text.trim(),
+                  ),
+                ),
+          icon: const Icon(Icons.block, size: 17),
+          label: const Text('Apply to schedule'),
+        ),
+      ],
+    );
+  }
 }
 
 class _EditableHours {
@@ -1486,6 +1527,8 @@ class _EditableHours {
 
   String start;
   String end;
+  Key startKey = UniqueKey();
+  Key endKey = UniqueKey();
 
   static final _clock = RegExp(r'^([0-9]{1,2}):?([0-9]{2})$');
 
@@ -1511,7 +1554,8 @@ class _EditableHours {
 }
 
 class _DayEditor extends StatefulWidget {
-  const _DayEditor({required this.day});
+  const _DayEditor({required this.day, required this.reopening});
+  final bool reopening;
   final AdditionalDayRule day;
 
   @override
@@ -1577,109 +1621,85 @@ class _DayEditorState extends State<_DayEditor> {
 
   Widget _modeOptions() => LayoutBuilder(
     builder: (context, box) {
-      final wide = box.maxWidth >= 495;
+      final wide = box.maxWidth >= 480;
       return Wrap(
-        spacing: 9,
+        spacing: 10,
         runSpacing: 8,
         children: [
-          for (final (mode, title, description, icon, color) in const [
+          for (final (mode, label, icon) in [
             (
               AdditionalRoutingMode.approval,
               'Inventory approval',
-              'Approval required for the order day',
               Icons.fact_check_outlined,
-              Color(0xFF8C560B),
             ),
             (
               AdditionalRoutingMode.direct,
               'Direct to Store',
-              'Send directly for the order day',
               Icons.local_shipping_outlined,
-              Color(0xFF087161),
             ),
             (
               AdditionalRoutingMode.windows,
-              'Scheduled Store hours',
-              'Approval outside the chosen times',
-              Icons.schedule_outlined,
-              _accent,
+              'Set Store hours',
+              Icons.schedule_rounded,
             ),
             (
               AdditionalRoutingMode.closed,
-              'Close the full order day',
-              'Block branch Additional Orders',
-              Icons.lock_outline,
-              Color(0xFF9A2E2B),
+              'Stop orders for 24 hours',
+              Icons.block_rounded,
             ),
           ])
             SizedBox(
-              width: wide ? (box.maxWidth - 9) / 2 : box.maxWidth,
+              width: wide ? (box.maxWidth - 10) / 2 : box.maxWidth,
               child: Semantics(
-                selected: _mode == mode,
-                child: OutlinedButton(
+                selected: mode == _mode,
+                button: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
                   key: ValueKey('mode-${mode.name}'),
-                  onPressed: () => _selectMode(mode),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.black,
-                    backgroundColor: _mode == mode
-                        ? color.withValues(alpha: .08)
-                        : Colors.white,
-                    side: BorderSide(
-                      color: _mode == mode
-                          ? color.withValues(alpha: .58)
-                          : _line,
-                    ),
+                  onTap: () => _selectMode(mode),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 9,
+                      horizontal: 12,
+                      vertical: 13,
                     ),
-                    shape: RoundedRectangleBorder(
+                    decoration: BoxDecoration(
+                      color: _mode == mode ? _soft : Colors.white,
                       borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: mode == _mode ? _accent : _line,
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 31,
-                        height: 31,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: .10),
-                          borderRadius: BorderRadius.circular(8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          icon,
+                          size: 19,
+                          color: mode == AdditionalRoutingMode.closed
+                              ? _red
+                              : mode == _mode
+                              ? _accent
+                              : _muted,
                         ),
-                        child: Icon(icon, color: color, size: 17),
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                              ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: mode == _mode ? _accent : _ink,
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              description,
-                              style: const TextStyle(
-                                color: _muted,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 5),
-                      Icon(
-                        _mode == mode
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked,
-                        color: _mode == mode ? color : const Color(0xFF8294AA),
-                        size: 17,
-                      ),
-                    ],
+                        if (mode == _mode)
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: _accent,
+                            size: 17,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1689,6 +1709,35 @@ class _DayEditorState extends State<_DayEditor> {
     },
   );
 
+  Widget _editorHeader() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${widget.reopening ? 'Reopen' : 'Edit'} ${widget.day.name}',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text('${_spanDay(widget.day.day)} · UAE', style: _small),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Close editor',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close, color: _muted),
+        ),
+      ],
+    ),
+  );
   Widget _clockInput({
     required _EditableHours period,
     required bool end,
@@ -1702,61 +1751,92 @@ class _DayEditorState extends State<_DayEditor> {
       end: end,
     );
     final color = const Color(0xFFCDD9E8);
-    return TextFormField(
-      key: ValueKey(
-        '${closing ? 'closing' : 'store'}-${end ? 'end' : 'start'}-$index',
-      ),
-      initialValue: end ? period.end : period.start,
-      onChanged: (text) => setState(() {
-        if (end) {
-          period.end = text;
-        } else {
-          period.start = text;
-        }
-      }),
-      keyboardType: TextInputType.datetime,
-      textInputAction: TextInputAction.next,
-      autocorrect: false,
-      selectAllOnFocus: true,
-      style: const TextStyle(
-        color: _ink,
-        fontSize: 17,
-        fontWeight: FontWeight.w800,
-        fontFeatures: [FontFeature.tabularFigures()],
-      ),
-      decoration: InputDecoration(
-        labelText: compact ? name : null,
-        hintText: 'HH:MM',
-        helperText: offset == null
-            ? ' '
-            : offset < 180
-            ? _previousDay
-            : widget.day.name,
-        helperStyle: const TextStyle(color: _muted, fontSize: 10),
-        hintStyle: const TextStyle(
-          color: _muted,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+    final fieldKey = end ? period.endKey : period.startKey;
+    return KeyedSubtree(
+      key: fieldKey,
+      child: TextFormField(
+        key: ValueKey(
+          '${closing ? 'closing' : 'store'}-${end ? 'end' : 'start'}-$index',
         ),
-        prefixIcon: compact
-            ? null
-            : const Icon(Icons.schedule_outlined, size: 17),
-        prefixIconColor: _muted,
-        prefixIconConstraints: const BoxConstraints(minWidth: 35),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 11,
+        initialValue: end ? period.end : period.start,
+        onChanged: (text) => setState(() {
+          if (end) {
+            period.end = text;
+          } else {
+            period.start = text;
+          }
+        }),
+        keyboardType: TextInputType.datetime,
+        textInputAction: TextInputAction.next,
+        autocorrect: false,
+        selectAllOnFocus: true,
+        style: const TextStyle(
+          color: _ink,
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          fontFeatures: [FontFeature.tabularFigures()],
         ),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: color),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: _accent, width: 1.5),
+        decoration: InputDecoration(
+          labelText: compact ? name : null,
+          hintText: 'HH:MM',
+          helperText: offset == null
+              ? ' '
+              : offset < 180
+              ? _previousDay
+              : widget.day.name,
+          helperStyle: const TextStyle(color: _muted, fontSize: 10),
+          hintStyle: const TextStyle(
+            color: _muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+          prefixIcon: compact
+              ? null
+              : IconButton(
+                  tooltip: 'Choose ${name.toLowerCase()} time',
+                  icon: const Icon(Icons.schedule_outlined, size: 18),
+                  onPressed: () async {
+                    final initial =
+                        ((offset ?? 0) + AdditionalRoutingSettings.cycleStart) %
+                        1440;
+                    final picked = await showTimePicker(
+                      context: context,
+                      builder: _use24Hours,
+                      initialTime: TimeOfDay(
+                        hour: initial ~/ 60,
+                        minute: initial % 60,
+                      ),
+                    );
+                    if (picked == null || !mounted) return;
+                    final value = minuteLabel(picked.hour * 60 + picked.minute);
+                    setState(() {
+                      if (end) {
+                        period.end = value;
+                        period.endKey = UniqueKey();
+                      } else {
+                        period.start = value;
+                        period.startKey = UniqueKey();
+                      }
+                    });
+                  },
+                ),
+          prefixIconColor: _muted,
+          prefixIconConstraints: const BoxConstraints(minWidth: 35),
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 11,
+          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: color),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: _accent, width: 1.5),
+          ),
         ),
       ),
     );
@@ -1790,7 +1870,9 @@ class _DayEditorState extends State<_DayEditor> {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final compact = box.maxWidth < 410;
+        final compact =
+            box.maxWidth <
+            410 * MediaQuery.textScalerOf(context).scale(14) / 14;
         const labelStyle = TextStyle(
           color: _muted,
           fontWeight: FontWeight.w700,
@@ -2042,52 +2124,7 @@ class _DayEditorState extends State<_DayEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DashboardWaveHeader(
-            palette: _palette,
-            modal: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(19, 14, 12, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Edit ${widget.day.name}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 22,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '$_previousDay 21:00 → ${widget.day.name} 21:00 · UAE',
-                          style: TextStyle(
-                            color: Color(0xFFE1ECFB),
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    style: IconButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: const Color(0xFF204A80),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    tooltip: 'Close editor',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _editorHeader(),
           Flexible(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -2096,7 +2133,7 @@ class _DayEditorState extends State<_DayEditor> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Routing rule',
+                    'How should branches place orders?',
                     style: TextStyle(
                       color: _ink,
                       fontSize: 16,
@@ -2134,7 +2171,7 @@ class _DayEditorState extends State<_DayEditor> {
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text(
-                        'UAE time · 21:00 as a start means the previous evening. 21:00 as an end means the listed day.',
+                        'Enter 24-hour times. The day below each time shows when it applies.',
                         style: TextStyle(color: _muted, fontSize: 11),
                       ),
                     ),

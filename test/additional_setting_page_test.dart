@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:daily_order/data/repositories/additional_date_closure_repository.dart';
+import 'package:daily_order/domain/entities/additional_date_closure.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:daily_order/data/repositories/additional_routing_repository.dart';
@@ -12,6 +14,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'additional_routing_settings_test.dart' show routingFixture;
+
+class _NoClosures implements AdditionalDateClosureRepository {
+  @override
+  Future<AdditionalDateClosures> load() async =>
+      AdditionalDateClosures(DateTime.utc(2026, 12, 25), const []);
+  @override
+  Future<AdditionalDateClosures> create({
+    required DateTime firstDay,
+    required DateTime lastDay,
+    required String message,
+  }) => throw UnsupportedError('No changes expected');
+  @override
+  Future<AdditionalDateClosures> cancel(String id) =>
+      throw UnsupportedError('No changes expected');
+}
 
 class _Repository implements AdditionalRoutingRepository {
   AdditionalRoutingSettings current = AdditionalRoutingSettings.fromJson(
@@ -64,7 +81,12 @@ Future<void> _open(
             size: size,
             textScaler: TextScaler.linear(textScale),
           ),
-          child: Scaffold(body: AdditionalSettingPage(repository: repo)),
+          child: Scaffold(
+            body: AdditionalSettingPage(
+              repository: repo,
+              dateClosuresRepository: _NoClosures(),
+            ),
+          ),
         ),
       ),
     ),
@@ -142,15 +164,19 @@ void main() {
     (tester) async {
       final repo = _Repository();
       await _open(tester, repo);
-      await tester.tap(find.text('Set weekdays to 17:00–21:00 Store'));
+      await tester.tap(find.text('Set weekday Store hours'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply to weekdays'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('expand-1')));
       await tester.pumpAndSettle();
       final monday = find.byKey(const ValueKey('cycle-1'));
       Finder mondayText(String value) =>
           find.descendant(of: monday, matching: find.text(value));
       expect(mondayText('Inventory approval'), findsOneWidget);
       expect(mondayText('Direct to Store'), findsOneWidget);
-      expect(mondayText('21:00 prev. day – 17:00'), findsOneWidget);
-      expect(mondayText('17:00 – 21:00'), findsOneWidget);
+      expect(mondayText('Sunday 21:00 to Monday 17:00'), findsOneWidget);
+      expect(mondayText('Monday 17:00 to Monday 21:00'), findsOneWidget);
       expect(repo.writes, 0);
       await _capture(tester, 'weekday-cycle');
       await tester.tap(find.byKey(const ValueKey('save-schedule')));
@@ -184,14 +210,14 @@ void main() {
               'Store Closed Today',
             ),
           );
-      await _open(tester, repo);
+      await _open(tester, repo, size: const Size(1460, 930));
       final summary = find.byKey(const ValueKey('weekend-summary'));
       Finder within(String value) =>
           find.descendant(of: summary, matching: find.text(value));
       expect(within('Direct to Store'), findsOneWidget);
-      expect(within('Friday 5:00 PM to Saturday 9:00 PM'), findsOneWidget);
+      expect(within('Friday 17:00 to Saturday 21:00'), findsOneWidget);
       expect(within('Closed'), findsOneWidget);
-      expect(within('Saturday 9:00 PM to Sunday 9:00 PM'), findsOneWidget);
+      expect(within('Saturday 21:00 to Sunday 21:00'), findsOneWidget);
       expect(within('Store Closed Today'), findsOneWidget);
       await _capture(tester, 'weekend-summary');
     },
@@ -357,10 +383,7 @@ void main() {
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Saturday 21:00 → Sunday 21:00 · UAE'),
-      findsOneWidget,
-    );
+    expect(find.text('Saturday 21:00 to Sunday 21:00 · UAE'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('mode-closed')));
     await tester.pumpAndSettle();
     final apply = find.byKey(const ValueKey('apply-day'));
@@ -376,7 +399,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('cycle-7')),
-        matching: find.text('Branch message: Store Closed Today'),
+        matching: find.text('Store Closed Today'),
       ),
       findsOneWidget,
     );
@@ -395,6 +418,120 @@ void main() {
     expect(repo.current.days[6].closureAt(1439), 'Store Closed Today');
   });
 
+  testWidgets(
+    'stop Sunday from Saturday 21:00 through Sunday 20:59, save and reopen',
+    (tester) async {
+      final repo = _Repository();
+      repo.current = repo.current
+          .withDay(AdditionalDayRule(6, AdditionalRoutingMode.direct))
+          .withDay(
+            AdditionalDayRule(7, AdditionalRoutingMode.windows, const [
+              AdditionalTimeWindow(1200, 1440),
+            ]),
+          );
+      final original = repo.current;
+      await _open(tester, repo, size: const Size(1460, 930));
+      final stop = find.byKey(const ValueKey('stop-7'));
+      await tester.ensureVisible(stop);
+      await tester.tap(stop);
+      await tester.pumpAndSettle();
+      expect(find.text('Saturday 21:00 to Sunday 21:00'), findsOneWidget);
+      final message = find.byKey(const ValueKey('stop-message'));
+      await tester.enterText(message, '   ');
+      await tester.pumpAndSettle();
+      final confirm = find.byKey(const ValueKey('confirm-stop'));
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(message, 'Store Closed Today');
+      await tester.pumpAndSettle();
+      await _capture(tester, 'stop-sunday');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(repo.writes, 0);
+      expect(find.text('Reopen'), findsOneWidget);
+      expect(find.text('1 day changed · Not saved'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('save-schedule')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Saturday 21:00 to Sunday 21:00'),
+        findsWidgets,
+      );
+      await tester.tap(find.text('Save schedule'));
+      await tester.pumpAndSettle();
+      expect(repo.writes, 1);
+      expect(
+        repo.current.days.take(6).map((d) => d.toJson()),
+        original.days.take(6).map((d) => d.toJson()),
+      );
+      final saturday = DateTime.utc(2026, 12, 26, 17);
+      expect(
+        repo.current.directAt(saturday.subtract(const Duration(minutes: 1))),
+        isTrue,
+      );
+      for (var i = -1; i <= 1440; i++) {
+        final instant = saturday
+            .add(Duration(minutes: i))
+            .add(const Duration(hours: 7));
+        final day = repo.current.days[instant.weekday - 1];
+        expect(
+          day.closureAt(instant.hour * 60 + instant.minute),
+          i >= 0 && i < 1440 ? 'Store Closed Today' : null,
+        );
+      }
+      await tester.tap(stop);
+      await tester.pumpAndSettle();
+      expect(find.text('Reopen Sunday'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('apply-day')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('save-schedule')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save schedule'));
+      await tester.pumpAndSettle();
+      expect(repo.current.sameSchedule(original), isTrue);
+    },
+  );
+
+  testWidgets(
+    'Monday starts on Sunday and cancelling a mobile stop writes nothing',
+    (tester) async {
+      final repo = _Repository();
+      await _open(tester, repo, size: const Size(390, 844), textScale: 1.4);
+      await tester.tap(find.byKey(const ValueKey('stop-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sunday 21:00 to Monday 21:00'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repo.writes, 0);
+      expect(find.text('Saved schedule'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'small-screen preset is reachable from Edit schedule and leaves closed days intact',
+    (tester) async {
+      final repo = _Repository();
+      repo.current = repo.current.withDay(
+        AdditionalDayRule(
+          2,
+          AdditionalRoutingMode.closed,
+          const [],
+          const [],
+          'Holiday',
+        ),
+      );
+      await _open(tester, repo, size: const Size(390, 844));
+      await tester.tap(find.text('Edit schedule'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set weekday Store hours'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply to weekdays'));
+      await tester.pumpAndSettle();
+      expect(find.text('4 days changed · Not saved'), findsOneWidget);
+      expect(find.text('Holiday'), findsOneWidget);
+      expect(repo.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('closing hours split an open day and override direct routing', (
     tester,
   ) async {
@@ -415,7 +552,15 @@ void main() {
     await tester.ensureVisible(apply);
     await tester.tap(apply);
     await tester.pumpAndSettle();
-    expect(find.text('12:00 – 13:00'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('expand-6')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('cycle-6')),
+        matching: find.text('Saturday 12:00 to Saturday 13:00'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Branch message: Store closed for lunch'), findsOneWidget);
     await _capture(tester, 'closing-hours');
     await tester.tap(find.byKey(const ValueKey('save-schedule')));

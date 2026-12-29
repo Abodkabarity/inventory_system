@@ -152,14 +152,8 @@ void main() {
       await _open(tester, repo);
       await _pick(tester, 'Choose order date', '27');
       await _message(tester);
-      expect(
-        find.textContaining('Sat, 26 Dec 2026 at 9:00 PM'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('Sun, 27 Dec 2026 at 9:00 PM'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Sat, 26 Dec 2026 at 21:00'), findsOneWidget);
+      expect(find.textContaining('Sun, 27 Dec 2026 at 21:00'), findsOneWidget);
       expect(repo.creates, 0);
       await _capture(tester);
       await tester.tap(find.text('Save temporary closure'));

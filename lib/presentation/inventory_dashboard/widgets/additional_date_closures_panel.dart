@@ -14,11 +14,13 @@ const _light = Color(0xFFF5F8FD);
 String _day(DateTime date) => DateFormat('EEE, d MMM yyyy').format(date);
 
 String _span(DateTime first, DateTime last) =>
-    '${_day(first.subtract(const Duration(days: 1)))} at 9:00 PM '
-    'to ${_day(last)} at 9:00 PM';
+    '${_day(first.subtract(const Duration(days: 1)))} at 21:00 '
+    'to ${_day(last)} at 21:00';
 
 ButtonStyle _primaryButton() => FilledButton.styleFrom(
-  backgroundColor: _ink,
+  backgroundColor: const Color(0xff2468BE),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
   foregroundColor: Colors.white,
 );
 
@@ -82,9 +84,6 @@ class _AdditionalDateClosuresPanelState
       _data = result;
       _error = null;
     });
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(const SnackBar(content: Text('Temporary closure saved.')));
   }
 
   Future<void> _cancel(AdditionalDateClosure closure) async {
@@ -135,7 +134,7 @@ class _AdditionalDateClosuresPanelState
         borderRadius: BorderRadius.circular(15),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(19),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -158,8 +157,12 @@ class _AdditionalDateClosuresPanelState
                     ),
                     SizedBox(height: 3),
                     Text(
-                      'Close specific order dates for all branches.',
-                      style: TextStyle(color: _muted),
+                      'Close one date or a range without changing the weekly schedule.',
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
                     ),
                   ],
                 ),
@@ -353,7 +356,12 @@ class _DateClosureDialogState extends State<_DateClosureDialog> {
       onPressed: _saving || (last && _first == null)
           ? null
           : () => _pick(last: last),
-      style: OutlinedButton.styleFrom(foregroundColor: Colors.black),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _ink,
+        minimumSize: const Size(0, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        side: const BorderSide(color: Color(0xffc8d7eb)),
+      ),
       icon: const Icon(Icons.calendar_today_outlined, size: 17),
       label: Text(date == null ? emptyLabel : _day(date)),
     );
@@ -367,12 +375,19 @@ class _DateClosureDialogState extends State<_DateClosureDialog> {
       backgroundColor: Colors.white,
       constraints: const BoxConstraints(maxWidth: 480),
       icon: const Icon(Icons.event_busy_outlined, color: _closureColor),
-      title: const Text('Schedule a temporary closure'),
+      title: const Text(
+        'Temporary closure',
+        style: TextStyle(
+          color: _ink,
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Order dates run from 9:00 PM the previous evening to 9:00 PM on the selected date, UAE time.',
+            'Each date closes orders for 24 hours, from 21:00 the evening before to 21:00 on the selected date (UAE).',
           ),
           const SizedBox(height: 8),
           CheckboxListTile(
