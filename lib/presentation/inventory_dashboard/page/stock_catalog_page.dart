@@ -62,6 +62,8 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
   List<StockCatalogItem>? _columnRows;
   Timer? _debounce, _poll;
   StockCatalogResult? _result, _complete;
+  // Never use incomplete rows for totals, detail queries, export or caching.
+  List<StockCatalogItem>? _previewItems, _previewRows;
   String _signal = '', _category = '', _supplier = '', _sort = 'item_status';
   // Empty selects all; the prefix keeps an unspecified status selectable.
   String _itemStatus = '';
@@ -181,14 +183,31 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     final request = ++_request;
     setState(() {
       _loading = !background;
+      _previewItems = _previewRows = null;
       _loaded = 0;
       _loadTotal = 0;
       _error = null;
     });
     try {
-      final shortageRequest = _loadShortages();
+      var shortageReady = _shortageSource == null;
+      final shortageRequest = _loadShortages().whenComplete(() {
+        shortageReady = true;
+      });
+      void preview(List<StockCatalogItem> items) {
+        if (!mounted ||
+            request != _request ||
+            _complete != null ||
+            items.isEmpty ||
+            _source is! StockCatalogRemoteDs) {
+          return;
+        }
+        _previewItems = items;
+        _applyFilters();
+      }
+
       final stockResult = await _source.fetchAll(
         isCancelled: () => !mounted || request != _request,
+        onFirstBatch: preview,
         onProgress: (loaded, total) {
           if (mounted && request == _request) {
             setState(() {
@@ -198,6 +217,7 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
           }
         },
       );
+      if (!shortageReady) preview(stockResult.rows);
       final shortageResult = await shortageRequest;
       if (!mounted || request != _request) return;
       _shortages = shortageResult.data;
@@ -217,6 +237,7 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
             );
       final sameRows = identical(_complete?.rows, result.rows);
       setState(() {
+        _previewItems = _previewRows = null;
         _complete = result;
         _previewing = false;
         _loading = false;
@@ -225,6 +246,7 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     } catch (e) {
       if (mounted && request == _request) {
         setState(() {
+          _previewItems = _previewRows = null;
           _error = 'Unable to load Overview. $e';
           if (_previewing || background) {
             _complete = null;
@@ -240,9 +262,10 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
 
   void _applyFilters() {
     final complete = _complete;
-    if (complete == null) return;
+    final items = complete?.rows ?? _previewItems;
+    if (items == null) return;
     final search = _search.text.trim().toLowerCase();
-    final rows = complete.rows
+    final rows = items
         .map((item) => item.withDistributionRules(_distributionRules))
         .where((item) {
           if (search.isNotEmpty &&
@@ -306,6 +329,10 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
       final name = a.name.compareTo(b.name);
       return name == 0 ? a.code.compareTo(b.code) : name;
     });
+    if (complete == null) {
+      setState(() => _previewRows = rows);
+      return;
+    }
     setState(() {
       _columnRows = null;
       _result = StockCatalogResult(
@@ -436,6 +463,24 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
     }
   }
 
+  Widget? _blockStatus(StockCatalogItem item) {
+    if (!item.isBlocked || item.data['catalog_unavailable'] == true) {
+      return null;
+    }
+    return const Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 4,
+      children: [
+        Text(
+          'Item Report',
+          style: TextStyle(color: catalogInk, fontWeight: FontWeight.w700),
+        ),
+        CatalogBlockBadge(),
+      ],
+    );
+  }
+
   void _selectSignal(String value) {
     setState(() => _signal = _signal == value ? '' : value);
     _debounce?.cancel();
@@ -482,7 +527,31 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                         ),
                       ),
                     ),
-                    if (_refreshing || (_loading && _complete != null))
+                    if (_previewRows != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              'Preview · $_loadingLabel',
+                              key: const ValueKey('catalog-preview-status'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: catalogMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                              minHeight: 3,
+                              value: _loaded < _loadTotal
+                                  ? _loaded / _loadTotal
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (_refreshing || (_loading && _complete != null))
                       const Padding(
                         padding: EdgeInsets.only(top: 10),
                         child: LinearProgressIndicator(minHeight: 3),
@@ -529,6 +598,13 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                     ),
                                   ],
                                 ),
+                              )
+                            : _previewRows?.isNotEmpty == true
+                            ? StockCatalogGrid(
+                                key: const ValueKey('catalog-preview-grid'),
+                                items: _previewRows!,
+                                preview: true,
+                                onOpen: (_) {},
                               )
                             : _loading && _complete == null
                             ? Center(
@@ -579,38 +655,45 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                 },
                                 onOpen: (item) => showDialog<void>(
                                   context: context,
-                                  builder: (_) => StockCatalogProductDialog(
-                                    item: item,
-                                    source: _source,
-                                    showShortage: _shortageSource != null,
-                                    loadItem: _shortageSource == null
-                                        ? null
-                                        : () async {
-                                            final shortages = _shortages;
-                                            return StockRefillShortages.apply(
-                                              await _source.fetchItem(
-                                                item.code,
-                                              ),
-                                              shortages,
-                                            );
-                                          },
-                                    resolveImage:
-                                        StockProductImageConfig.enabled &&
-                                            _source is StockCatalogRemoteDs
-                                        ? _source.imageService.resolve
-                                        : null,
-                                    resolveImageGallery:
-                                        StockProductImageConfig.enabled &&
-                                            _source is StockCatalogRemoteDs
-                                        ? _source.imageService.gallery
-                                        : null,
-                                    uploadProductImage:
-                                        !widget.readOnly &&
-                                            StockProductImageConfig.enabled &&
-                                            _source is StockCatalogRemoteDs
-                                        ? _source.imageService.addImage
-                                        : null,
-                                  ),
+                                  builder: (_) {
+                                    final status = _blockStatus(item);
+                                    return StockCatalogProductDialog(
+                                      loadingDetails: status,
+                                      detailsSection: status == null
+                                          ? null
+                                          : (_) => status,
+                                      item: item,
+                                      source: _source,
+                                      showShortage: _shortageSource != null,
+                                      loadItem: _shortageSource == null
+                                          ? null
+                                          : () async {
+                                              final shortages = _shortages;
+                                              return StockRefillShortages.apply(
+                                                await _source.fetchItem(
+                                                  item.code,
+                                                ),
+                                                shortages,
+                                              );
+                                            },
+                                      resolveImage:
+                                          StockProductImageConfig.enabled &&
+                                              _source is StockCatalogRemoteDs
+                                          ? _source.imageService.resolve
+                                          : null,
+                                      resolveImageGallery:
+                                          StockProductImageConfig.enabled &&
+                                              _source is StockCatalogRemoteDs
+                                          ? _source.imageService.gallery
+                                          : null,
+                                      uploadProductImage:
+                                          !widget.readOnly &&
+                                              StockProductImageConfig.enabled &&
+                                              _source is StockCatalogRemoteDs
+                                          ? _source.imageService.addImage
+                                          : null,
+                                    );
+                                  },
                                 ),
                               ),
                       ),

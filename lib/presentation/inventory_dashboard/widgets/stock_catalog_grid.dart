@@ -14,10 +14,37 @@ import 'stock_shortage_summary.dart';
 import 'stock_sales_summary.dart';
 import 'stock_selectable_cell_text.dart';
 
+class CatalogBlockBadge extends StatelessWidget {
+  const CatalogBlockBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xFFC62836),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      child: Text(
+        'BLOCK',
+        maxLines: 1,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 10,
+          height: 1.1,
+          fontWeight: FontWeight.w800,
+          letterSpacing: .55,
+        ),
+      ),
+    ),
+  );
+}
+
 class StockCatalogGrid extends StatefulWidget {
   final List<StockCatalogItem> items;
   final ValueChanged<StockCatalogItem> onOpen;
   final bool showShortage;
+  final bool preview;
   final ValueChanged<StockCatalogItem>? onImageHover;
   final void Function(List<StockCatalogItem> rows, bool filtered)?
   onViewChanged;
@@ -26,6 +53,7 @@ class StockCatalogGrid extends StatefulWidget {
     required this.items,
     required this.onOpen,
     this.showShortage = false,
+    this.preview = false,
     this.onImageHover,
     this.onViewChanged,
   });
@@ -62,7 +90,7 @@ class StockCatalogGridState extends State<StockCatalogGrid> {
   }
 
   void _publishView() {
-    if (_viewScheduled) return;
+    if (_viewScheduled || widget.onViewChanged == null) return;
     _viewScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _viewScheduled = false;
@@ -140,9 +168,9 @@ class StockCatalogGridState extends State<StockCatalogGrid> {
         source: _source,
         horizontalScrollController: _scroll,
         isScrollbarAlwaysShown: true,
-        allowColumnsResizing: true,
-        allowFiltering: true,
-        allowSorting: true,
+        allowColumnsResizing: !widget.preview,
+        allowFiltering: !widget.preview,
+        allowSorting: !widget.preview,
         allowMultiColumnSorting: true,
         onFilterChanged: (_) => _publishView(),
         onColumnSortChanged: (_, _) => _publishView(),
@@ -203,13 +231,28 @@ class StockCatalogGridState extends State<StockCatalogGrid> {
   );
 }
 
+// Only materialize a row's typed cells when Syncfusion reads it. Sorting
+// and filtering still see the full, stable cell list for every product.
+class _CatalogRow extends DataGridRow {
+  final StockCatalogItem item;
+  final int position;
+  final _CatalogGridSource source;
+  _CatalogRow(this.item, this.position, this.source) : super(cells: const []);
+
+  late final List<DataGridCell> _values = [
+    for (final c in source.columns)
+      DataGridCell<dynamic>(columnName: c.$1, value: source._value(item, c.$1)),
+  ];
+
+  @override
+  List<DataGridCell> getCells() => _values;
+}
+
 class _CatalogGridSource extends DataGridSource {
   final ValueChanged<StockCatalogItem> _onOpen;
   final ValueChanged<StockCatalogItem> _onImageHover;
   final VoidCallback _onImageExit;
   List<DataGridRow> _rows = [];
-  final _identity = <DataGridRow, StockCatalogItem>{};
-  final _positions = <DataGridRow, int>{};
   final bool showShortage;
   late final List<(String, String, double, String)> columns = [
     for (final column in _columns)
@@ -329,7 +372,7 @@ class _CatalogGridSource extends DataGridSource {
        _onImageExit = onImageExit {
     _replaceRows(items);
   }
-  StockCatalogItem itemFor(DataGridRow row) => _identity[row]!;
+  StockCatalogItem itemFor(DataGridRow row) => (row as _CatalogRow).item;
   void update(List<StockCatalogItem> items) {
     _replaceRows(items);
     notifyListeners();
@@ -368,31 +411,54 @@ class _CatalogGridSource extends DataGridSource {
     _ => item.number(column),
   };
   void _replaceRows(List<StockCatalogItem> items) {
-    _identity.clear();
-    _positions.clear();
     _rows = [
-      for (final item in items)
-        DataGridRow(
-          cells: [
-            for (final c in columns)
-              DataGridCell<dynamic>(
-                columnName: c.$1,
-                value: _value(item, c.$1),
-              ),
-          ],
-        ),
+      for (var i = 0; i < items.length; i++) _CatalogRow(items[i], i, this),
     ];
-    for (var i = 0; i < _rows.length; i++) {
-      _identity[_rows[i]] = items[i];
-      _positions[_rows[i]] = i;
-    }
+  }
+
+  Widget _productName(StockCatalogItem item) {
+    final name = Text(
+      item.name,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: catalogInk,
+        fontWeight: FontWeight.w800,
+        fontSize: 13,
+      ),
+    );
+    if (!item.isBlocked) return name;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth <
+            MediaQuery.textScalerOf(context).scale(130)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              name,
+              const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: CatalogBlockBadge(),
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Flexible(child: name),
+            const SizedBox(width: 8),
+            const CatalogBlockBadge(),
+          ],
+        );
+      },
+    );
   }
 
   @override
   List<DataGridRow> get rows => _rows;
   @override
   DataGridRowAdapter buildRow(DataGridRow row) {
-    final item = _identity[row]!;
+    final item = itemFor(row);
     final color = catalogSignalColor(item);
     return DataGridRowAdapter(
       color: item.distributionStatus.needsDistribution
@@ -401,7 +467,7 @@ class _CatalogGridSource extends DataGridSource {
           ? const Color(0xFFF6F0FF)
           : item.salesExceedStock
           ? const Color(0xFFFFF5F7)
-          : _positions[row]!.isEven
+          : (row as _CatalogRow).position.isEven
           ? Colors.white
           : const Color(0xFFFAFCFF),
       cells: [
@@ -480,16 +546,7 @@ class _CatalogGridSource extends DataGridSource {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            item.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: catalogInk,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
-                            ),
-                          ),
+                          _productName(item),
                           const SizedBox(height: 4),
                           Text(
                             '${item.code}  ·  ${item.text('company')}',

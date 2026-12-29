@@ -1,4 +1,5 @@
 import 'package:daily_order/core/utils/stock_catalog_export.dart';
+import 'package:daily_order/core/utils/stock_excel_report.dart';
 import 'package:daily_order/domain/entities/stock_catalog.dart';
 import 'package:daily_order/domain/entities/stock_expiry.dart';
 import 'package:daily_order/domain/entities/stock_management.dart';
@@ -79,9 +80,9 @@ void main() {
             )
             .toList();
         expect(dates, [
-          DateTime(2025, 1, 1),
-          DateTime(2025, 1, 1),
-          DateTime(2025, 1, 2),
+          DateTime.utc(2025, 1, 1),
+          DateTime.utc(2025, 1, 1),
+          DateTime.utc(2025, 1, 2),
           null,
         ], reason: type);
         final columnIndex = table.columns.indexWhere(
@@ -111,7 +112,7 @@ void main() {
         await tester.pumpAndSettle();
         table.source.addFilter(
           'added_date_time',
-          FilterCondition(type: FilterType.equals, value: DateTime(2025, 1, 1)),
+          FilterCondition(type: FilterType.equals, value: dates.first),
         );
         await tester.pumpAndSettle();
         expect(table.source.effectiveRows.length, 2, reason: type);
@@ -134,14 +135,18 @@ void main() {
             )
             .whereType<DateTime>()
             .toList();
-        expect(orderedDates.first, DateTime(2025, 1, 2), reason: type);
+        expect(orderedDates.first, DateTime.utc(2025, 1, 2), reason: type);
         expect(tester.takeException(), isNull, reason: type);
         await tester.pumpWidget(const SizedBox());
         controller.dispose();
       }
       final row = catalogExportRow(StockCatalogItem(products.first.data));
       expect(row['Created date'], '01/01/2025');
-      expect(catalogCsv([row]), contains('01/01/2025'));
+      final excel = StockExcelReport([row], 'overview.xlsx');
+      expect(
+        excel.values.single[excel.keys.indexOf('Created date')],
+        DateTime.utc(2025, 1, 1).toIso8601String(),
+      );
       expect(row['Created date'], isNot(contains('00:00')));
     },
   );

@@ -53,6 +53,7 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
   Future<StockCatalogResult> fetchAll({
     bool Function()? isCancelled,
     void Function(int loaded, int total)? onProgress,
+    void Function(List<StockCatalogItem> rows)? onFirstBatch,
   }) async {
     final remote = this is StockCatalogRemoteDs
         ? this as StockCatalogRemoteDs
@@ -67,16 +68,20 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
 
     checkActive();
     final header = fetchPage(const StockCatalogQuery(limit: 1));
-    Future<StockCatalogRegisterBatch>? pending;
+    final pending = <int, Future<StockCatalogRegisterBatch>>{};
+    void schedule(int offset) {
+      final request = fetchRegisterBatch(offset);
+      // A header failure or cancellation can abandon this read.
+      request.ignore();
+      pending[offset] = request;
+    }
+
     // The global register is independently authorized. Zone batches require
     // the header's version, and a warm register may need no batches at all.
     if (remote != null &&
         !remote.hasScopedBranchMetadata &&
         remote._memory.previewRegister == null) {
-      pending = fetchRegisterBatch(0);
-      // Observe early failures even if the header fails or the page is closed.
-      // Awaiting the original future below still propagates its error.
-      pending.ignore();
+      schedule(0);
     }
     final overview = await header;
     checkActive();
@@ -97,13 +102,18 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
     do {
       checkActive();
       final offset = rows.length;
-      final current = pending ?? fetchRegisterBatch(offset);
+      final current = pending.remove(offset) ?? fetchRegisterBatch(offset);
       final nextOffset = offset + batchSize;
-      // Keep at most one request ahead and consume responses in offset order.
-      pending = prefetch && nextOffset < overview.total
-          ? fetchRegisterBatch(nextOffset)
-          : null;
-      pending?.ignore();
+      // Only widen the pipeline for large registers after the first full
+      // batch is validated. Consume in order regardless of response order.
+      if (prefetch) {
+        final ahead = offset > 0 && overview.total > 4 * batchSize ? 2 : 1;
+        for (var i = 1; i <= ahead; i++) {
+          final start = offset + i * batchSize;
+          if (start >= overview.total) break;
+          if (!pending.containsKey(start)) schedule(start);
+        }
+      }
       final batch = await current;
       checkActive();
       if (batch.total != overview.total ||
@@ -129,10 +139,13 @@ extension StockCatalogCompleteRegister on StockCatalogDataSource {
       // A server may cap the response below the requested limit. Resume
       // from the actual row count so that no product can be skipped.
       if (rows.length != nextOffset) {
-        pending = null;
+        pending.clear();
         prefetch = false;
       }
       onProgress?.call(rows.length, overview.total);
+      if (offset == 0 && rows.isNotEmpty && rows.length < overview.total) {
+        onFirstBatch?.call(List.unmodifiable(rows));
+      }
     } while (rows.length < overview.total);
     final result = StockCatalogResult(
       rows: List.unmodifiable(rows),

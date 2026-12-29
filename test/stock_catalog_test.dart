@@ -205,6 +205,78 @@ void main() {
     }
   });
   tearDown(() => StoreBranchIdentityRegistry.groups.value = const {});
+  testWidgets('blocked Overview rows keep the name and show a red badge', (
+    tester,
+  ) async {
+    final blocked = StockCatalogItem({
+      ...fixture().data,
+      'item_code': 'B-10',
+      'item_name': 'CALCIUM 500 MG',
+      'is_block': ' Checked ',
+    });
+    final regular = StockCatalogItem({
+      ...blocked.data,
+      'item_code': 'A-20',
+      'item_name': 'VITAMIN D 1000 IU',
+      'is_block': 'unchecked',
+    });
+    expect(regular.isBlocked, isFalse);
+    expect(const StockCatalogItem({}).isBlocked, isFalse);
+    final key = GlobalKey();
+    await app(
+      tester,
+      StockCatalogGrid(items: [blocked, regular], onOpen: (_) {}),
+      boundary: key,
+      size: const Size(810, 275),
+    );
+    expect(find.text('BLOCK'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('BLOCK')).style!.color, Colors.white);
+    final badge = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: find.byType(CatalogBlockBadge),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    expect((badge.decoration as BoxDecoration).color, const Color(0xFFC62836));
+    expect(
+      tester.getTopLeft(find.text('BLOCK')).dx,
+      greaterThan(tester.getTopRight(find.text(blocked.name)).dx),
+    );
+    expect(catalogExportRow(blocked)['Product'], blocked.name);
+    await capture(tester, key, 'overview_blocked');
+    for (final width in [390.0, 1280.0]) {
+      final source = FakeCatalog()
+        ..pending = (Completer<StockCatalogResult>()
+          ..complete(
+            StockCatalogResult(
+              rows: [blocked],
+              summary: const {'items': 1},
+              meta: const {},
+            ),
+          ));
+      await app(
+        tester,
+        StockCatalogPage(key: UniqueKey(), dataSource: source),
+        size: Size(width, 850),
+      );
+      tester
+          .widget<StockCatalogGrid>(find.byType(StockCatalogGrid))
+          .onOpen(blocked);
+      await tester.pumpAndSettle();
+      final dialog = find.byType(StockCatalogProductDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.text('BLOCK')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text(blocked.name)),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(dialog)).pop();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
   test(
     'coverage, signed returns, no baseline and percentage ratio remain truthful',
     () {

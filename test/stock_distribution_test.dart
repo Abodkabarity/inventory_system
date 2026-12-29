@@ -396,7 +396,7 @@ void main() {
         StockExcelReport([
           {'branch': 'AL AIN', 'reorder_qty': 3},
         ], 'branches.xlsx').values.single,
-        contains('71 AL AIN'),
+        equals(['AL AIN', 3]),
       );
       expect(tester.takeException(), isNull);
     },

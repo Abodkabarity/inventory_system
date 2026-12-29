@@ -20,6 +20,7 @@ class StockCatalogItem extends StockManagementItem {
 
   /// Item Report purchase status, separate from calculated stock signals.
   String get itemStatus => text('item_status').trim();
+  bool get isBlocked => text('is_block').trim().toLowerCase() == 'checked';
   bool get surge => data['demand_surge'] == true;
   bool get newDemand => data['new_demand'] == true;
   bool get salesExceedStock => number('recent_sales') > number('total_stock');
