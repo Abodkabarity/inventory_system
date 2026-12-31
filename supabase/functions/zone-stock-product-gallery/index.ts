@@ -21,8 +21,8 @@ Deno.serve(handler({
     if (!request) {
       if (pending.size >= 16) throw Error("Image lookup busy");
       request = (async () => {
-        const saved = await archive.urls(sku);
-        if (saved.length) return saved;
+        const saved = await archive.snapshot(sku);
+        if (saved.known) return saved.images;
         // Read public product photos without creating/updating any archive data.
         const discovered = await discover(sku);
         return discovered.images;

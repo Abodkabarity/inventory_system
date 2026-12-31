@@ -19,6 +19,7 @@ import '../../../core/theme/app_colors.dart';
 import '../widgets/stock_catalog_grid.dart';
 import '../widgets/stock_catalog_visuals.dart';
 import 'stock_catalog_product_dialog.dart';
+import '../widgets/stock_photo_manager.dart';
 
 class StockCatalogPage extends StatefulWidget {
   final StockCatalogDataSource? dataSource;
@@ -657,7 +658,7 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                   context: context,
                                   builder: (_) {
                                     final status = _blockStatus(item);
-                                    return StockCatalogProductDialog(
+                                    final dialog = StockCatalogProductDialog(
                                       loadingDetails: status,
                                       detailsSection: status == null
                                           ? null
@@ -692,6 +693,17 @@ class _StockCatalogPageState extends State<StockCatalogPage> {
                                               _source is StockCatalogRemoteDs
                                           ? _source.imageService.addImage
                                           : null,
+                                    );
+                                    if (dialog.uploadProductImage == null ||
+                                        _source is! StockCatalogRemoteDs ||
+                                        _source.imageService.transport ==
+                                            null) {
+                                      return dialog;
+                                    }
+                                    return StockPhotoAccess(
+                                      service: _source.imageService,
+                                      name: item.name,
+                                      child: dialog,
                                     );
                                   },
                                 ),

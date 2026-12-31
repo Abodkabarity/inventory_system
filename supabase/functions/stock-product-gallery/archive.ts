@@ -38,21 +38,51 @@ export class ImageArchive {
     return this.request(
       `/rest/v1/stock_product_images?item_code=eq.${
         encodeURIComponent(sku)
-      }&order=ordinal.asc,created_at.asc&select=object_path`,
+      }&order=ordinal.asc,created_at.asc,sha256.asc&select=object_path,removed_at`,
     );
   }
-  async urls(sku: string) {
-    const rows = await this.rows(sku);
-    if (!rows.length) return [];
+  async snapshot(sku: string): Promise<{ known: boolean; images: string[] }> {
+    const all: { object_path: string; removed_at: string | null }[] = await this
+      .rows(sku);
+    const rows = all.filter((r) => !r.removed_at);
+    if (!rows.length) return { known: all.length > 0, images: [] };
     const signed = await this.request(
       `/storage/v1/object/sign/${BUCKET}`,
       "POST",
       { paths: rows.map((r: any) => r.object_path), expiresIn: EXPIRY },
     );
-    return signed.map((r: any) => r.signedURL || r.signedUrl).filter(Boolean)
-      .map((p: string) =>
-        p.startsWith("http") ? p : `${this.base}/storage/v1${p}`
-      );
+    const urls = new Map<string, string>();
+    for (const record of signed) {
+      const url = record.signedURL || record.signedUrl;
+      if (!url) throw Error("Image signing failed");
+      const full = url.startsWith("http")
+        ? url
+        : `${this.base}/storage/v1${url}`;
+      urls.set(new URL(full).pathname.split("/").slice(-2).join("/"), full);
+    }
+    const images = rows.map((row) => {
+      const url = urls.get(row.object_path);
+      if (!url) throw Error("Image signing failed");
+      return url;
+    });
+    return { known: true, images };
+  }
+  edit(
+    sku: string,
+    userId: string,
+    action: string,
+    target: string | null,
+    expected: string[] | null,
+    upload: unknown = null,
+  ) {
+    return this.request("/rest/v1/rpc/edit_stock_gallery", "POST", {
+      p_sku: sku,
+      p_actor: userId,
+      p_action: action,
+      p_target: target,
+      p_expected: expected,
+      p_upload: upload,
+    });
   }
   async save(
     sku: string,
@@ -61,6 +91,7 @@ export class ImageArchive {
     page: string,
     userId: string | null,
     ordinal: number,
+    replace?: { target: string; expected: string[] },
   ) {
     const type = imageType(bytes);
     if (!type || bytes.length > 10485760) {
@@ -92,6 +123,21 @@ export class ImageArchive {
       if (String(e.statusCode) !== "409" && e.error !== "Duplicate") {
         throw Error("Image upload failed");
       }
+    }
+    if (userId) {
+      return await this.edit(
+        sku,
+        userId,
+        replace ? "replace" : "add",
+        replace?.target ?? null,
+        replace?.expected ?? null,
+        {
+          sha256: hash,
+          object_path: path,
+          byte_size: bytes.length,
+          content_type: type.mime,
+        },
+      );
     }
     await this.request(
       "/rest/v1/stock_product_images?on_conflict=item_code,sha256",
@@ -175,7 +221,16 @@ export async function resolveArchived(
   background: (p: Promise<unknown>) => void,
   lookup = discover,
 ) {
-  const saved = await archive.urls(sku);
+  const { known, images: saved } = await archive.snapshot(sku);
+  if (known && !saved.length) {
+    return {
+      sku,
+      status: "not_found",
+      images: [],
+      image_url: null,
+      expires_in: 60,
+    };
+  }
   if (saved.length) {
     return {
       sku,

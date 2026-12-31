@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'stock_photo_manager.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import '../../../core/utils/stock_image_preload_queue.dart';
@@ -142,6 +143,35 @@ class _StockProductImageState extends State<StockProductImage> {
     }
   }
 
+  StockPhotoAccess? get _access =>
+      widget.uploadImage == null ? null : StockPhotoAccess.of(context);
+
+  Future<void> _manage() async {
+    final access = _access;
+    if (access == null) return;
+    final sku = widget.sku;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StockPhotoManager(
+        sku: sku,
+        name: access.name,
+        service: access.service,
+        initial: _gallery,
+        onChange: (photos) {
+          if (!mounted || widget.sku != sku) return;
+          _downloadTimer?.cancel();
+          _warmGallery(photos, sku);
+          setState(() {
+            _gallery = photos;
+            _downloadTimedOut = false;
+            _image = Future.value(photos.firstOrNull);
+          });
+        },
+      ),
+    );
+  }
+
   Widget _missing() => widget.uploadImage == null
       ? const SizedBox.shrink()
       : Padding(
@@ -151,7 +181,11 @@ class _StockProductImageState extends State<StockProductImage> {
             height: 76,
             child: OutlinedButton(
               key: const ValueKey('add-product-image'),
-              onPressed: _uploading ? null : _addImage,
+              onPressed: _uploading
+                  ? null
+                  : _access != null
+                  ? _manage
+                  : _addImage,
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white,
                 side: const BorderSide(color: Colors.white54),
@@ -166,12 +200,19 @@ class _StockProductImageState extends State<StockProductImage> {
                         color: Colors.white,
                       ),
                     )
-                  : const Column(
+                  : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.add_photo_alternate_outlined),
-                        SizedBox(height: 4),
-                        Text('Add image', style: TextStyle(fontSize: 11)),
+                        const Icon(Icons.add_photo_alternate_outlined),
+                        const SizedBox(height: 4),
+                        Text(
+                          _access == null
+                              ? 'Add image'
+                              : _gallery.isEmpty
+                              ? 'Add photos'
+                              : 'Photos',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ],
                     ),
             ),
@@ -238,24 +279,65 @@ class _StockProductImageState extends State<StockProductImage> {
           return Padding(
             padding: const EdgeInsets.only(right: 14),
             child: Tooltip(
-              message: 'Enlarge product image',
+              message: _access == null
+                  ? 'Enlarge product image'
+                  : 'View and manage photos',
               child: Material(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(10),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: const ValueKey('enlarge-product-image'),
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => _ProductImageViewer(
-                      urls: _gallery.isEmpty ? [snapshot.data!] : _gallery,
-                      sku: widget.sku,
-                    ),
-                  ),
+                  onTap: _access != null
+                      ? _manage
+                      : () => showDialog<void>(
+                          context: context,
+                          builder: (_) => _ProductImageViewer(
+                            urls: _gallery.isEmpty
+                                ? [snapshot.data!]
+                                : _gallery,
+                            sku: widget.sku,
+                          ),
+                        ),
                   child: Stack(
                     children: [
                       child,
-                      if (_gallery.length > 1)
+                      if (_access != null)
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          left: 0,
+                          child: ColoredBox(
+                            color: const Color(0xEA132D50),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 12,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      'Photos · ${_gallery.length}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (_gallery.length > 1)
                         Positioned(
                           right: 3,
                           bottom: 3,

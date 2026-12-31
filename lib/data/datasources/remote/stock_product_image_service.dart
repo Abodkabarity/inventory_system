@@ -4,6 +4,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/config/supabase_config.dart';
 
+enum PhotoAction { refresh, add, replace, primary, delete }
+
+typedef GalleryResult = ({List<String> images, String outcome});
+typedef GalleryTransport =
+    Future<Map<String, dynamic>> Function(
+      String sku,
+      PhotoAction action,
+      List<String> order,
+      String? target,
+      Uint8List? bytes,
+    );
+
 /// Resolves archived galleries independently of stock/detail queries.
 class StockProductImageService {
   static final _services = Expando<StockProductImageService>();
@@ -17,6 +29,28 @@ class StockProductImageService {
               )).data
               as Map,
         ),
+        transport: (sku, action, order, target, bytes) async {
+          final response = await client.functions.invoke(
+            'stock-product-gallery',
+            body:
+                bytes ??
+                {
+                  'sku': sku,
+                  'action': action.name,
+                  'target': ?target,
+                  if (target != null) 'expected': order,
+                },
+            headers: bytes == null
+                ? null
+                : {
+                    'Content-Type': 'application/octet-stream',
+                    'x-item-code': sku,
+                    'x-replace-image': ?target,
+                    if (target != null) 'x-gallery-order': order.join(','),
+                  },
+          );
+          return Map<String, dynamic>.from(response.data as Map);
+        },
         upload: (sku, bytes) async => Map<String, dynamic>.from(
           (await client.functions.invoke(
                 'stock-product-gallery',
@@ -32,13 +66,20 @@ class StockProductImageService {
   final Future<Map<String, dynamic>> Function(String) lookup;
   final Future<Map<String, dynamic>> Function(String, Uint8List)? upload;
   final String Function()? scope;
+  final GalleryTransport? transport;
+  final _editing = <String, Object>{};
   final _pending = <String, Future<List<String>>>{};
   final _cache = <String, Map<String, dynamic>>{};
   Future<void>? _ready;
   SharedPreferences? _preferences;
   String? _activeScope;
-  String get _key => 'stock_product_images_v2_${_activeScope ?? 'default'}';
-  StockProductImageService({required this.lookup, this.upload, this.scope});
+  String get _key => 'stock_product_images_v3_${_activeScope ?? 'default'}';
+  StockProductImageService({
+    required this.lookup,
+    this.upload,
+    this.scope,
+    this.transport,
+  });
   Future<void> _restore() async {
     try {
       _preferences = await SharedPreferences.getInstance();
@@ -57,6 +98,7 @@ class StockProductImageService {
     _activeScope = current;
     _cache.clear();
     _pending.clear();
+    _editing.clear();
     _ready = null;
   }
 
@@ -71,9 +113,13 @@ class StockProductImageService {
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$').hasMatch(sku)) {
       return Future.value(const []);
     }
-    return _pending[sku] ??= _resolve(sku).whenComplete(() {
-      _pending.remove(sku);
+    final current = _pending[sku];
+    if (current != null) return current;
+    late Future<List<String>> task;
+    task = _resolve(sku, () => identical(_pending[sku], task)).whenComplete(() {
+      if (identical(_pending[sku], task)) _pending.remove(sku);
     });
+    return _pending[sku] = task;
   }
 
   static bool validImage(String? image) {
@@ -111,9 +157,10 @@ class StockProductImageService {
     }
   }
 
-  Future<List<String>> _resolve(String sku) async {
+  Future<List<String>> _resolve(String sku, bool Function() current) async {
     final requestScope = _activeScope;
     await (_ready ??= _restore());
+    if (!current()) return _cached(sku);
     final saved = _cache[sku];
     if (saved != null &&
         (saved['until'] as num? ?? 0) > DateTime.now().millisecondsSinceEpoch) {
@@ -128,11 +175,12 @@ class StockProductImageService {
         throw StateError('Unexpected product image response');
       }
       final images = _images(result);
+      if (!current()) return _cached(sku);
       if (_activeScope == requestScope) {
         if (result['status'] == 'found' && images.isNotEmpty) {
           final seconds = (result['expires_in'] as num? ?? 86400).toInt().clamp(
             1,
-            6 * 86400,
+            60,
           );
           await _save(sku, images, Duration(seconds: seconds));
         } else if (result['status'] == 'not_found') {
@@ -142,6 +190,81 @@ class StockProductImageService {
       return _activeScope == requestScope ? images : const [];
     } catch (_) {
       return const [];
+    }
+  }
+
+  List<String> _cached(String sku) =>
+      (_cache[sku]?['images'] as List? ?? const [])
+          .whereType<String>()
+          .where(validImage)
+          .toList();
+
+  static String photoId(String sku, String url) {
+    final path = Uri.parse(url).pathSegments;
+    if (!validImage(url) ||
+        path.length < 2 ||
+        path[path.length - 2] != sku ||
+        !RegExp(
+          r'^[0-9a-f]{64}\.(jpg|png|webp|gif|avif)$',
+        ).hasMatch(path.last)) {
+      throw StateError('Refresh the photos before editing.');
+    }
+    return path.last.split('.').first;
+  }
+
+  Future<GalleryResult> manage(
+    String sku,
+    PhotoAction action,
+    List<String> photos,
+    int index, {
+    Uint8List? bytes,
+  }) async {
+    _checkScope();
+    final owner = _activeScope;
+    final send = transport;
+    if (send == null) throw StateError('Gallery editing unavailable');
+    final binary = action == PhotoAction.add || action == PhotoAction.replace;
+    if (binary != (bytes != null) ||
+        (bytes != null && (bytes.isEmpty || bytes.length > 10485760))) {
+      throw StateError('Choose an image up to 10 MB.');
+    }
+    final targeted = action != PhotoAction.add && action != PhotoAction.refresh;
+    final order = targeted
+        ? photos.map((url) => photoId(sku, url)).toList()
+        : <String>[];
+    final token = _editing[sku] = Object();
+    bool valid() =>
+        _activeScope == owner &&
+        (scope?.call() ?? 'default') == owner &&
+        identical(_editing[sku], token);
+    try {
+      await (_ready ??= _restore());
+      if (!valid()) throw StateError('Gallery changed');
+      final result = await send(
+        sku,
+        action,
+        order,
+        targeted ? order[index] : null,
+        bytes,
+      ).timeout(const Duration(seconds: 60));
+      final images = _images(result);
+      final outcome = result['outcome'];
+      if (!valid() ||
+          result['sku'] != sku ||
+          !const ['ok', 'duplicate', 'stale'].contains(outcome) ||
+          result['images'] is! List ||
+          images.length != (result['images'] as List).length ||
+          images.map((url) => photoId(sku, url)).toSet().length !=
+              images.length ||
+          (images.isEmpty && result['status'] != 'not_found')) {
+        throw StateError('Invalid gallery response');
+      }
+      _pending.remove(sku);
+      await _save(sku, images, const Duration(minutes: 1));
+      if (!valid()) throw StateError('Gallery changed');
+      return (images: images, outcome: outcome as String);
+    } finally {
+      if (identical(_editing[sku], token)) _editing.remove(sku);
     }
   }
 
@@ -160,7 +283,8 @@ class StockProductImageService {
     if (result['sku'] != sku || images.isEmpty) {
       throw StateError('The image could not be saved. Please retry.');
     }
-    await _save(sku, images, const Duration(days: 6));
+    _pending.remove(sku);
+    await _save(sku, images, const Duration(minutes: 1));
     return images;
   }
 }

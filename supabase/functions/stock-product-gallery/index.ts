@@ -4,7 +4,7 @@ import { mayReadImage, mayUploadImage } from "./permissions.ts";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-item-code",
+    "authorization, x-client-info, apikey, content-type, x-item-code, x-replace-image, x-gallery-order",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",
 };
@@ -50,11 +50,47 @@ Deno.serve(async (req: Request) => {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sku)) {
       return json({ error: "Invalid item code" }, 400);
     }
-    if (uploading) {
-      if (!mayUploadImage(role, roles[0]?.is_active)) {
-        return json(
-          { error: "Inventory access is required to add images" },
-          403,
+    const action = uploading
+      ? (req.headers.has("x-replace-image") ? "replace" : "add")
+      : body?.action ?? "read";
+    if (action !== "read") {
+      if (!mayUploadImage(role, roles[0]?.is_active) || !roles[0]?.is_active) {
+        return json({ error: "Inventory access is required" }, 403);
+      }
+      const reply = async (outcome: string) => {
+        const { images } = await archive.snapshot(sku);
+        return json({
+          sku,
+          status: images.length ? "found" : "not_found",
+          outcome,
+          source: "archive",
+          images,
+          image_url: images[0] ?? null,
+          expires_in: 300,
+        });
+      };
+      if (action === "refresh") return await reply("ok");
+      const target = uploading
+        ? req.headers.get("x-replace-image")
+        : body?.target;
+      const expected = uploading
+        ? req.headers.get("x-gallery-order")?.split(",")
+        : body?.expected;
+      const valid = (id: unknown) =>
+        typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+      if (
+        action !== "add" &&
+        (!valid(target) || !Array.isArray(expected) || !expected.every(valid) ||
+          !expected.includes(target))
+      ) {
+        return json({ error: "Invalid selection" }, 400);
+      }
+      if (!uploading) {
+        if (action !== "primary" && action !== "delete") {
+          return json({ error: "Invalid action" }, 400);
+        }
+        return await reply(
+          await archive.edit(sku, user.id, action, target, expected),
         );
       }
       if (Number(req.headers.get("content-length")) > 10485760) {
@@ -83,16 +119,17 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Unsupported or invalid image file" }, 400);
       }
       await archive.ensureItem(sku);
-      await archive.save(sku, bytes, "", "", user.id, 100000);
-      const images = await archive.urls(sku);
-      return json({
-        sku,
-        status: "found",
-        source: "archive",
-        images,
-        image_url: images[0],
-        expires_in: 6 * 86400,
-      });
+      return await reply(
+        await archive.save(
+          sku,
+          bytes,
+          "",
+          "",
+          user.id,
+          100000,
+          action === "replace" ? { target, expected } : undefined,
+        ),
+      );
     }
     let task = pending.get(sku);
     if (!task) {
