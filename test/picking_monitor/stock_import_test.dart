@@ -92,7 +92,7 @@ void main() {
   ) async {
     final repo = _Repository();
     await _open(tester, repo, date: '2026-12-16');
-    expect(find.textContaining('fresh STORE'), findsOneWidget);
+    expect(find.textContaining('fresh Main Virtual'), findsOneWidget);
     await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
