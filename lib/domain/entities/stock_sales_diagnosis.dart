@@ -38,8 +38,14 @@ class StockSalesDiagnosis {
   factory StockSalesDiagnosis.fromMap(Map<String, dynamic> data) {
     final through = DateTime.parse('${data['through']}');
     final rows = (data['branches'] as List? ?? []).map(stockMap).toList();
-    final branches = rows
-        .where((r) => r['branch_name'] != 'STORE')
+    String warehouseName(Map<String, dynamic> row) =>
+        (row['branch_name'] ?? '').toString().trim().toLowerCase();
+    final storeRow = rows.where((r) => warehouseName(r) == 'main virtual').firstOrNull ??
+        rows.where((r) => warehouseName(r) == 'store').firstOrNull;
+    final sellingRows = rows.where(
+      (r) => !const {'store', 'main virtual'}.contains(warehouseName(r)),
+    );
+    final branches = sellingRows
         .map((r) => StockBranchForecast.fit(r, through))
         .toList();
     double sum(double Function(StockBranchForecast) f) =>
@@ -50,7 +56,6 @@ class StockSalesDiagnosis {
     // Sum absolute errors conservatively; correlated branches are not assumed
     // independent. This is an anomaly tolerance, never a probability interval.
     final error = sum((b) => b.error * 3);
-    final storeRow = rows.where((r) => r['branch_name'] == 'STORE').firstOrNull;
     final store = math.max(0.0, stockNumber(storeRow?['current_qty']));
     final physical = store + sum((b) => math.max(0, b.stock));
     final audited = expected <= 0
@@ -80,8 +85,7 @@ class StockSalesDiagnosis {
     final stockCoverage = expected <= 0
         ? 0.0
         : sum((b) => b.stockKnown ? b.expected : 0) / expected;
-    final recentRows = rows
-        .where((r) => r['branch_name'] != 'STORE')
+    final recentRows = sellingRows
         .expand((r) => (r['sales_days'] as List? ?? []).map(stockMap))
         .where((r) {
           final day = DateTime.tryParse('${r['day']}');

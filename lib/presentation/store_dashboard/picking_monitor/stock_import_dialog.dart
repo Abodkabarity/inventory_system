@@ -68,7 +68,7 @@ class _StockImportDialogState extends State<StockImportDialog> {
           time.isAfter(now.add(const Duration(minutes: 1))) ||
           (now.add(const Duration(hours: 4)).hour >= 21 && uae.hour < 21)) {
         throw const FormatException(
-          'Choose a fresh STORE report downloaded today in the current work cycle.',
+          'Choose a fresh Main Virtual report downloaded today in the current work cycle.',
         );
       }
       file = selected;
@@ -170,7 +170,7 @@ class _StockImportDialogState extends State<StockImportDialog> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Choose today’s STORE report from ERP with By Batch enabled. Existing preparation and scans will stay in place.',
+                  'Choose today’s Main Virtual report from ERP with By Batch enabled. Existing preparation and scans will stay in place.',
                   style: TextStyle(
                     color: Color(0xff50566c),
                     fontSize: 15,

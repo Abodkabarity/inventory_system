@@ -51,7 +51,7 @@ class _HomeView extends StatefulWidget {
 class _HomeViewState extends State<_HomeView> {
   String? _loadedBranchRulesFor;
 
-  final String _storeName = 'STORE';
+  static const _storeName = 'Main Virtual';
 
   int _lastCalcKey = 0;
 

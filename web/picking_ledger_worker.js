@@ -12,7 +12,7 @@ function check(ok, message = 'Invalid workbook. Choose the original ERP batch re
 // columns. Only send the 13 fields understood by store_pick_stock_import.
 const manualHeaders = headers.filter(h=>h!=='Category' && h!=='Sub Category')
   .concat(['Main WH Qty','Other WH Qty','Unit Cost','Total Cost']);
-const columnError = 'Incorrect columns. Choose the STORE Stock Ledger report with By Batch enabled.';
+const columnError = 'Incorrect columns. Choose the Main Virtual Stock Ledger report with By Batch enabled.';
 function columnMap(cells) {
   const expected = cells.length===headers.length ? headers : manualHeaders;
   check(cells.length===expected.length && expected.every(h=>cells.includes(h)), columnError);
@@ -114,6 +114,7 @@ async function read(file) {
     if(tag==='si') strings.push(current);
   }, t=>{if(reading) current+=t;});
 
+  let missingBranch = false;
   const rows=[], items=new Set(), batches=new Set(), totals=[0n,0n,0n,0n];
   let expected=0, width=0, columns, row=0, cells, type, index, value, inValue=false;
   parse(await xml(sheets[0].name), (tag,a)=>{
@@ -152,7 +153,12 @@ async function read(file) {
       return;
     }
     cells=columns.map(i=>i<0 ? null : cells[i]);
-    check(cells[0]==='STORE','Row '+row+' is not for STORE.');
+    // An ERP export can have a single missing branch cell among named rows.
+    if (cells[0] === null && rows.length > 0 && !missingBranch) {
+      missingBranch = true;
+      cells[0] = 'Main Virtual';
+    }
+    check(cells[0]==='Main Virtual','Row '+row+' is not for Main Virtual.');
     check(cells[1]?.trim() && cells[4]?.trim(),'Missing product information on row '+row+'.');
     // In the warehouse layout ERP uses Excel serial 1 for the blank date
     // of an unbatched item. Never clear the expiry of a numbered batch.

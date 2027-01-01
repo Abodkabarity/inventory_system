@@ -60,6 +60,14 @@ Map<String, dynamic> evidence(
   'latest_mrn': {'day': '2026-10-03', 'qty': 6},
 };
 void main() {
+  test('Main Virtual takes precedence over the historical Store alias', () {
+    final data = evidence([branch(), branch(name: ' Main Virtual ', stock: 27)], store: 900);
+    final result = StockSalesDiagnosis.fromMap(data);
+    expect(result.storeStock, 27);
+    expect(result.branches, hasLength(1));
+    expect(result.physicalStock, 127);
+  });
+
   testWidgets(
     'analysis starts collapsed, loads on opening and reuses its result',
     (tester) async {
